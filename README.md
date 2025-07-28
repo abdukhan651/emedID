@@ -3,7 +3,7 @@
 ## 🚀 Contributors
 - Abdrehim Shemsu
 -efrem alemnew
-- one member will be added
+-Abdlhamid heyredin
 
 ---
 
