@@ -7,7 +7,10 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Stethoscope, Search, Users, FileText, Plus, AlertTriangle, Shield, Bot, Upload, Eye } from "lucide-react"
+import { Breadcrumb } from "@/components/ui/breadcrumb"
+import { Stethoscope, Search, Users, FileText, Plus, AlertTriangle, Shield, Bot, Upload, Eye, User } from "lucide-react"
+import Link from "next/link"
+import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function ProviderDashboard() {
   const [searchQuery, setSearchQuery] = useState("")
@@ -63,6 +66,12 @@ export default function ProviderDashboard() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Breadcrumb */}
+      <div className="bg-white/80 backdrop-blur-sm border-b">
+        <div className="container mx-auto px-4 py-2">
+          <Breadcrumb items={getBreadcrumbs('providerDashboard')} />
+        </div>
+      </div>
       {/* Header */}
       <div className="bg-white shadow-sm border-b">
         <div className="container mx-auto px-4 py-4">
@@ -251,10 +260,20 @@ export default function ProviderDashboard() {
                 <CardDescription>Document patient symptoms, diagnosis, and treatment</CardDescription>
               </CardHeader>
               <CardContent>
-                <Button>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create Visit Record
-                </Button>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <Link href="/dashboard/provider/visit-record">
+                    <Button className="w-full h-20 bg-transparent border-2 border-dashed border-gray-300 hover:border-blue-500 hover:bg-blue-50">
+                      <Plus className="w-6 h-6 mr-2" />
+                      Create Visit Record
+                    </Button>
+                  </Link>
+                  <Link href="/dashboard/provider/patient-registration">
+                    <Button variant="outline" className="w-full h-20 bg-transparent border-2 border-dashed border-gray-300 hover:border-green-500 hover:bg-green-50">
+                      <User className="w-6 h-6 mr-2" />
+                      Register New Patient
+                    </Button>
+                  </Link>
+                </div>
               </CardContent>
             </Card>
           </TabsContent>
@@ -270,10 +289,12 @@ export default function ProviderDashboard() {
               </CardHeader>
               <CardContent>
                 <div className="grid md:grid-cols-2 gap-4">
-                  <Button variant="outline" className="h-20 bg-transparent">
-                    <Upload className="w-6 h-6 mr-2" />
-                    Upload Lab Report
-                  </Button>
+                  <Link href="/dashboard/provider/lab-result">
+                    <Button variant="outline" className="w-full h-20 bg-transparent border-2 border-dashed border-gray-300 hover:border-blue-500 hover:bg-blue-50">
+                      <Upload className="w-6 h-6 mr-2" />
+                      Enter Lab Results
+                    </Button>
+                  </Link>
                   <Button variant="outline" className="h-20 bg-transparent">
                     <FileText className="w-6 h-6 mr-2" />
                     View Pending Results
@@ -299,10 +320,12 @@ export default function ProviderDashboard() {
                     AI medication checker will alert you to potential drug interactions and contraindications.
                   </AlertDescription>
                 </Alert>
-                <Button>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create New Prescription
-                </Button>
+                <Link href="/dashboard/provider/prescription">
+                  <Button className="w-full">
+                    <Plus className="w-4 h-4 mr-2" />
+                    Create New Prescription
+                  </Button>
+                </Link>
               </CardContent>
             </Card>
           </TabsContent>
