@@ -226,11 +226,6 @@ export default function WelcomePage() {
                   💊 Pharmacy Portal
                 </Button>
               </Link>
-              <Link href="/admin">
-                <Button variant="outline" size="lg" className="px-6">
-                  ⚙️ Admin Dashboard
-                </Button>
-              </Link>
             </div>
           </div>
         </div>

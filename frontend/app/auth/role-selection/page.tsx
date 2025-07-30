@@ -43,7 +43,7 @@ export default function RoleSelectionPage() {
       description: "System management, user roles, and analytics",
       icon: Settings,
       color: "bg-purple-500",
-      route: "/dashboard/admin",
+      route: "/admin",
     },
   ]
 
