@@ -103,3 +103,119 @@ Fayda acts as the digital trust layer:
 - 🧑‍⚕️ **Supports health workers** at the frontlines of service delivery
 - 📊 **Enables data-driven policy-making**
 - 🔒 **Protects privacy & consent**, respecting Ethiopian values and norms
+
+## 🛠️ Installation and Deployment
+
+### 📋 Prerequisites
+
+Before you begin, ensure you have the following installed on your system:
+
+- **Python 3.12+** (recommended) or Python 3.11+
+- **Node.js 18+** and **pnpm** (for frontend)
+- **Git** for version control
+- **PostgreSQL** (for production database)
+- **Docker** (optional, for containerized deployment)
+
+### 🚀 Quick Start
+
+#### 1. Clone the Repository
+```bash
+git clone <repository-url>
+cd eMedID
+```
+
+#### 2. Backend Setup
+
+**Navigate to backend directory:**
+```bash
+cd backend
+```
+
+**Create and activate virtual environment:**
+```bash
+# Windows
+py -m venv venv
+venv\Scripts\activate
+
+# macOS/Linux
+python3 -m venv venv
+source venv/bin/activate
+```
+
+**Install Python dependencies:**
+```bash
+pip install -r requirements.txt
+```
+
+**Set up environment variables:**
+```bash
+# Create .env file
+cp .env.example .env
+# Edit .env with your configuration
+```
+
+**Run database migrations:**
+```bash
+python manage.py makemigrations
+python manage.py migrate
+```
+
+**Create superuser:**
+```bash
+python manage.py createsuperuser
+```
+
+**Start the backend server:**
+```bash
+python manage.py runserver
+```
+
+The backend API will be available at `http://localhost:8000`
+
+#### 3. Frontend Setup
+
+**Navigate to frontend directory:**
+```bash
+cd ../frontend
+```
+
+**Install Node.js dependencies:**
+```bash
+pnpm install
+```
+
+**Start the development server:**
+```bash
+pnpm dev
+```
+
+The frontend will be available at `http://localhost:3000`
+
+### 🔧 Development Environment
+
+#### Backend Development
+```bash
+# Run backend with auto-reload
+cd backend
+python manage.py runserver
+
+# Run tests
+python manage.py test
+
+# Check for linting issues
+python -m flake8
+```
+
+#### Frontend Development
+```bash
+# Run frontend with hot reload
+cd frontend
+pnpm dev
+
+# Build for production
+pnpm build
+
+# Run tests
+pnpm test
+```
+
