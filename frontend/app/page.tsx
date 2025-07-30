@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
+import { Breadcrumb } from "@/components/ui/breadcrumb"
 import { Globe, Shield, Users, Activity, Fingerprint, AlertCircle, CheckCircle, ArrowRight } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function WelcomePage() {
   const [selectedLanguage, setSelectedLanguage] = useState("english")
@@ -88,6 +90,13 @@ export default function WelcomePage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-green-50">
+      {/* Breadcrumb */}
+      <div className="bg-white/80 backdrop-blur-sm border-b">
+        <div className="container mx-auto px-4 py-2">
+          <Breadcrumb items={getBreadcrumbs('home')} />
+        </div>
+      </div>
+
       {/* Demo Mode Banner */}
       {isDemoMode && (
         <div className="bg-yellow-100 border-b border-yellow-200">

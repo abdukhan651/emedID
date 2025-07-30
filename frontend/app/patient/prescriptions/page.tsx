@@ -21,6 +21,8 @@ import {
   Filter,
   RefreshCw,
 } from "lucide-react"
+import { Breadcrumb } from "@/components/ui/breadcrumb"
+import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function PrescriptionsPage() {
   const [searchQuery, setSearchQuery] = useState("")
@@ -144,6 +146,13 @@ export default function PrescriptionsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Breadcrumb */}
+      <div className="bg-white/80 backdrop-blur-sm border-b">
+        <div className="container mx-auto px-4 py-2">
+          <Breadcrumb items={getBreadcrumbs('patientPrescriptions')} />
+        </div>
+      </div>
+
       {/* Header */}
       <div className="bg-white shadow-sm border-b">
         <div className="container mx-auto px-4 py-4">

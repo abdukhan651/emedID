@@ -8,10 +8,12 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
+import { Breadcrumb } from "@/components/ui/breadcrumb"
 import { Fingerprint, Smartphone, Shield, ArrowLeft, AlertCircle, CheckCircle } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { FaydaAuth } from "@/lib/fayda-auth"
+import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
@@ -74,14 +76,22 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-green-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <Link href="/" className="inline-flex items-center text-blue-600 hover:text-blue-700 mb-4">
-            <ArrowLeft className="w-4 h-4 mr-2" />
-            Back to Home
-          </Link>
-          <div className="w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-green-50">
+      {/* Breadcrumb */}
+      <div className="bg-white/80 backdrop-blur-sm border-b">
+        <div className="container mx-auto px-4 py-2">
+          <Breadcrumb items={getBreadcrumbs('login')} />
+        </div>
+      </div>
+
+      <div className="flex flex-col items-center justify-center p-4 min-h-[calc(100vh-60px)]">
+        <div className="w-full max-w-md">
+          <div className="text-center mb-8">
+            <Link href="/" className="inline-flex items-center text-blue-600 hover:text-blue-700 mb-4">
+              <ArrowLeft className="w-4 h-4 mr-2" />
+              Back to Home
+            </Link>
+            <div className="w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
             <Shield className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">Login to eMedID</h1>
@@ -198,16 +208,17 @@ export default function LoginPage() {
             </Tabs>
           </CardContent>
         </Card>
-
-        <div className="text-center mt-6">
-          <p className="text-sm text-gray-600">
-            Don't have an account?{" "}
-            <Link href="/auth/register" className="text-blue-600 hover:underline">
-              Register here
-            </Link>
-          </p>
-        </div>
       </div>
+
+      <div className="text-center mt-6">
+        <p className="text-sm text-gray-600">
+          Don't have an account?{" "}
+          <Link href="/auth/register" className="text-blue-600 hover:underline">
+            Register here
+          </Link>
+        </p>
+      </div>
+    </div>
     </div>
   )
 }

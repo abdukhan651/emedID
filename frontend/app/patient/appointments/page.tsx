@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Calendar, Clock, MapPin, Phone, Plus, Search, Filter, Video, User, AlertCircle } from "lucide-react"
 import Link from "next/link"
+import { Breadcrumb } from "@/components/ui/breadcrumb"
+import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function AppointmentsPage() {
   const [searchQuery, setSearchQuery] = useState("")
@@ -102,6 +104,13 @@ export default function AppointmentsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Breadcrumb */}
+      <div className="bg-white/80 backdrop-blur-sm border-b">
+        <div className="container mx-auto px-4 py-2">
+          <Breadcrumb items={getBreadcrumbs('patientAppointments')} />
+        </div>
+      </div>
+
       {/* Header */}
       <div className="bg-white shadow-sm border-b">
         <div className="container mx-auto px-4 py-4">

@@ -13,6 +13,8 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Clock, MapPin, Video, Search, Star, CheckCircle } from "lucide-react"
 import { format } from "date-fns"
+import { Breadcrumb } from "@/components/ui/breadcrumb"
+import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function BookAppointmentPage() {
   const [selectedDate, setSelectedDate] = useState<Date>()
@@ -110,6 +112,13 @@ export default function BookAppointmentPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Breadcrumb */}
+      <div className="bg-white/80 backdrop-blur-sm border-b">
+        <div className="container mx-auto px-4 py-2">
+          <Breadcrumb items={getBreadcrumbs('patientBookAppointment')} />
+        </div>
+      </div>
+
       {/* Header */}
       <div className="bg-white shadow-sm border-b">
         <div className="container mx-auto px-4 py-4">

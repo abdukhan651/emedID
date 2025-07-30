@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Breadcrumb } from "@/components/ui/breadcrumb"
 import {
   FileText,
   Download,
@@ -23,6 +24,7 @@ import {
   Lock,
   AlertTriangle,
 } from "lucide-react"
+import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function MedicalRecordsPage() {
   const [searchQuery, setSearchQuery] = useState("")
@@ -152,6 +154,13 @@ export default function MedicalRecordsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Breadcrumb */}
+      <div className="bg-white/80 backdrop-blur-sm border-b">
+        <div className="container mx-auto px-4 py-2">
+          <Breadcrumb items={getBreadcrumbs('patientRecords')} />
+        </div>
+      </div>
+
       {/* Header */}
       <div className="bg-white shadow-sm border-b">
         <div className="container mx-auto px-4 py-4">

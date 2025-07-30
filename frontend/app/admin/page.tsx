@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Breadcrumb } from "@/components/ui/breadcrumb"
 import {
   Settings,
   Users,
@@ -35,6 +36,7 @@ import {
   CheckCircle,
   XCircle,
 } from "lucide-react"
+import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function AdminDashboard() {
   const [selectedUser, setSelectedUser] = useState<any>(null)
@@ -231,6 +233,13 @@ export default function AdminDashboard() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Breadcrumb */}
+      <div className="bg-white/80 backdrop-blur-sm border-b">
+        <div className="container mx-auto px-4 py-2">
+          <Breadcrumb items={getBreadcrumbs('adminDashboard')} />
+        </div>
+      </div>
+
       {/* Header */}
       <div className="bg-white shadow-sm border-b">
         <div className="container mx-auto px-4 py-4">
