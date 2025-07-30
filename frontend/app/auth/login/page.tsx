@@ -1,49 +1,76 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Fingerprint, Smartphone, Shield, ArrowLeft } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Fingerprint, Smartphone, Shield, ArrowLeft, AlertCircle, CheckCircle } from "lucide-react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
+import { FaydaAuth } from "@/lib/fayda-auth"
 
 export default function LoginPage() {
-  const [faydaId, setFaydaId] = useState("")
-  const [otp, setOtp] = useState("")
   const [isLoading, setIsLoading] = useState(false)
-  const [showOtp, setShowOtp] = useState(false)
+  const [isDemoMode, setIsDemoMode] = useState(false)
+  const [defaultTab, setDefaultTab] = useState("biometric")
+  const [showDemoAlert, setShowDemoAlert] = useState(false)
   const router = useRouter()
+  const searchParams = useSearchParams()
+
+  useEffect(() => {
+    // Check if we're in demo mode
+    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+    setIsDemoMode(isLocalhost)
+
+    // Get mode from URL params
+    const mode = searchParams.get('mode')
+    if (mode === 'fayda') {
+      setDefaultTab("fayda")
+      // Auto-trigger Fayda login in production
+      if (!isLocalhost) {
+        handleFaydaLogin()
+      } else {
+        setShowDemoAlert(true)
+      }
+    } else if (mode === 'biometric') {
+      setDefaultTab("biometric")
+      setShowDemoAlert(true)
+    }
+  }, [searchParams])
 
   const handleBiometricLogin = async () => {
     setIsLoading(true)
     // Simulate biometric authentication
     setTimeout(() => {
       setIsLoading(false)
-      router.push("/dashboard/patient")
+      router.push("/auth/role-selection")
     }, 2000)
   }
 
   const handleFaydaLogin = async () => {
-    if (!faydaId) return
     setIsLoading(true)
-    // Simulate Fayda ID verification
-    setTimeout(() => {
+    try {
+      if (isDemoMode) {
+        // In demo mode, show alert and fallback to biometric
+        setShowDemoAlert(true)
+        setTimeout(() => {
+          setIsLoading(false)
+          setDefaultTab("biometric")
+        }, 1000)
+      } else {
+        // In production, redirect to Fayda OIDC
+        FaydaAuth.redirectToFayda()
+      }
+    } catch (error) {
+      console.error('Fayda login error:', error)
       setIsLoading(false)
-      setShowOtp(true)
-    }, 1500)
-  }
-
-  const handleOtpVerification = async () => {
-    if (!otp) return
-    setIsLoading(true)
-    setTimeout(() => {
-      setIsLoading(false)
-      router.push("/auth/role-selection")
-    }, 1000)
+      setShowDemoAlert(true)
+      setDefaultTab("biometric")
+    }
   }
 
   return (
@@ -59,7 +86,23 @@ export default function LoginPage() {
           </div>
           <h1 className="text-2xl font-bold text-gray-900">Login to eMedID</h1>
           <p className="text-gray-600">Secure access to your health records</p>
+          
+          {isDemoMode && (
+            <Badge variant="secondary" className="mt-2">
+              Demo Mode
+            </Badge>
+          )}
         </div>
+
+        {/* Demo Alert */}
+        {showDemoAlert && isDemoMode && (
+          <Alert className="mb-6">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>
+              <strong>Demo Mode:</strong> Fayda OIDC is not available in demo. Using biometric authentication for demonstration.
+            </AlertDescription>
+          </Alert>
+        )}
 
         <Card>
           <CardHeader>
@@ -67,10 +110,16 @@ export default function LoginPage() {
             <CardDescription>Choose your preferred login method</CardDescription>
           </CardHeader>
           <CardContent>
-            <Tabs defaultValue="biometric" className="space-y-4">
+            <Tabs defaultValue={defaultTab} className="space-y-4">
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="biometric">Biometric</TabsTrigger>
-                <TabsTrigger value="fayda">Fayda ID</TabsTrigger>
+                <TabsTrigger value="biometric" className="flex items-center gap-2">
+                  <Fingerprint className="w-4 h-4" />
+                  Biometric
+                </TabsTrigger>
+                <TabsTrigger value="fayda" className="flex items-center gap-2">
+                  <Shield className="w-4 h-4" />
+                  Fayda ID
+                </TabsTrigger>
               </TabsList>
 
               <TabsContent value="biometric" className="space-y-4">
@@ -78,52 +127,73 @@ export default function LoginPage() {
                   <Fingerprint className="w-24 h-24 text-blue-600 mx-auto mb-4" />
                   <h3 className="text-lg font-semibold mb-2">Biometric Login</h3>
                   <p className="text-gray-600 mb-6">Use your fingerprint or face recognition</p>
+                  
+                  <div className="space-y-3 mb-6">
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Secure biometric verification</span>
+                    </div>
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Works offline</span>
+                    </div>
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Instant access</span>
+                    </div>
+                  </div>
+                  
                   <Button onClick={handleBiometricLogin} disabled={isLoading} className="w-full">
-                    {isLoading ? "Authenticating..." : "Authenticate with Biometric"}
+                    {isLoading ? (
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                        Authenticating...
+                      </div>
+                    ) : (
+                      "Authenticate with Biometric"
+                    )}
                   </Button>
                 </div>
               </TabsContent>
 
               <TabsContent value="fayda" className="space-y-4">
-                {!showOtp ? (
-                  <div className="space-y-4">
-                    <div>
-                      <Label htmlFor="fayda-id">Fayda ID</Label>
-                      <Input
-                        id="fayda-id"
-                        placeholder="Enter your Fayda ID"
-                        value={faydaId}
-                        onChange={(e) => setFaydaId(e.target.value)}
-                      />
+                <div className="text-center py-8">
+                  <Shield className="w-24 h-24 text-blue-600 mx-auto mb-4" />
+                  <h3 className="text-lg font-semibold mb-2">Fayda OIDC Login</h3>
+                  <p className="text-gray-600 mb-6">Authenticate securely with your Fayda ID</p>
+                  
+                  <div className="space-y-3 mb-6">
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Government-verified identity</span>
                     </div>
-                    <Button onClick={handleFaydaLogin} disabled={isLoading || !faydaId} className="w-full">
-                      {isLoading ? "Verifying..." : "Send OTP"}
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <Alert>
-                      <Smartphone className="h-4 w-4" />
-                      <AlertDescription>OTP sent to your registered mobile number</AlertDescription>
-                    </Alert>
-                    <div>
-                      <Label htmlFor="otp">Enter OTP</Label>
-                      <Input
-                        id="otp"
-                        placeholder="6-digit OTP"
-                        value={otp}
-                        onChange={(e) => setOtp(e.target.value)}
-                        maxLength={6}
-                      />
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Secure OIDC protocol</span>
                     </div>
-                    <Button onClick={handleOtpVerification} disabled={isLoading || otp.length !== 6} className="w-full">
-                      {isLoading ? "Verifying..." : "Verify OTP"}
-                    </Button>
-                    <Button variant="outline" onClick={() => setShowOtp(false)} className="w-full">
-                      Back to Fayda ID
-                    </Button>
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Real-time verification</span>
+                    </div>
                   </div>
-                )}
+                  
+                  <Button onClick={handleFaydaLogin} disabled={isLoading} className="w-full">
+                    {isLoading ? (
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                        {isDemoMode ? "Demo Mode - Redirecting..." : "Connecting to Fayda..."}
+                      </div>
+                    ) : (
+                      isDemoMode ? "Demo: Try Fayda (Fallback to Biometric)" : "Login with Fayda"
+                    )}
+                  </Button>
+                  
+                  {isDemoMode && (
+                    <p className="text-xs text-gray-500 mt-2">
+                      In demo mode, this will fallback to biometric authentication
+                    </p>
+                  )}
+                </div>
               </TabsContent>
             </Tabs>
           </CardContent>

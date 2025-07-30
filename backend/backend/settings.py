@@ -11,6 +11,8 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 from pathlib import Path
+import os
+from decouple import config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -20,12 +22,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-jd97$udcj@qcuss$-ka--d5b(r53obb3fro69v%t_(7+_y5dj$'
+SECRET_KEY = config('SECRET_KEY', default='django-insecure-jd97$udcj@qcuss$-ka--d5b(r53obb3fro69v%t_(7+_y5dj$')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = config('DEBUG', default=True, cast=bool)
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1').split(',')
 
 
 # Application definition
@@ -141,13 +143,25 @@ REST_FRAMEWORK = {
 }
 
 # CORS settings
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
+CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:3000,http://127.0.0.1:3000').split(',')
 
 CORS_ALLOW_CREDENTIALS = True
 
 # Media files
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# Fayda OIDC Settings
+FAYDA_CLIENT_ID = config('FAYDA_CLIENT_ID')
+FAYDA_REDIRECT_URI = config('FAYDA_REDIRECT_URI')
+FAYDA_AUTHORIZATION_ENDPOINT = config('FAYDA_AUTHORIZATION_ENDPOINT')
+FAYDA_TOKEN_ENDPOINT = config('FAYDA_TOKEN_ENDPOINT')
+FAYDA_USERINFO_ENDPOINT = config('FAYDA_USERINFO_ENDPOINT')
+FAYDA_PRIVATE_KEY = config('FAYDA_PRIVATE_KEY')
+FAYDA_EXPIRATION_TIME = config('FAYDA_EXPIRATION_TIME', default=15, cast=int)
+FAYDA_ALGORITHM = config('FAYDA_ALGORITHM', default='RS256')
+FAYDA_CLIENT_ASSERTION_TYPE = config('FAYDA_CLIENT_ASSERTION_TYPE')
+
+# Test Fayda IDs
+FAYDA_TEST_ID_1 = config('FAYDA_TEST_ID_1')
+FAYDA_TEST_ID_2 = config('FAYDA_TEST_ID_2')
