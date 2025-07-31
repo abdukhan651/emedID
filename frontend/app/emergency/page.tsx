@@ -6,9 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Breadcrumb } from "@/components/ui/breadcrumb"
 import { AlertTriangle, QrCode, Fingerprint, Heart, Activity, Clock, Shield, Phone } from "lucide-react"
-import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function EmergencyAccess() {
   const [accessMethod, setAccessMethod] = useState<"qr" | "biometric" | null>(null)
@@ -36,13 +34,6 @@ export default function EmergencyAccess() {
 
   return (
     <div className="min-h-screen bg-red-50">
-      {/* Breadcrumb */}
-      <div className="bg-white/80 backdrop-blur-sm border-b">
-        <div className="container mx-auto px-4 py-2">
-          <Breadcrumb items={getBreadcrumbs('emergency')} />
-        </div>
-      </div>
-
       {/* Emergency Header */}
       <div className="bg-red-600 text-white shadow-lg">
         <div className="container mx-auto px-4 py-6">

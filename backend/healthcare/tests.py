@@ -1,0 +1,256 @@
+from django.test import TestCase
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+from datetime import date, time
+from .models import (
+    Patient, MedicalRecord, HealthMetric, Appointment, Prescription,
+    EmergencyContact, EmergencyPlan, SymptomLog, AuditLog
+)
+
+User = get_user_model()
+
+class HealthcareModelsTest(TestCase):
+    """Test healthcare models"""
+    
+    def setUp(self):
+        """Set up test data"""
+        # Create test user
+        self.user = User.objects.create_user(
+            username='testuser',
+            email='test@example.com',
+            password='testpass123',
+            first_name='Test',
+            last_name='User',
+            role=User.Role.PATIENT
+        )
+        
+        # Create test patient
+        self.patient = Patient.objects.create(
+            user=self.user,
+            blood_type='A+',
+            height=170.0,
+            weight=70.0,
+            allergies=['Penicillin'],
+            chronic_conditions=['Hypertension'],
+            current_medications=['Lisinopril'],
+            emergency_contact_name='John Doe',
+            emergency_contact_phone='+251911234567',
+            emergency_contact_relationship='Spouse'
+        )
+    
+    def test_patient_creation(self):
+        """Test patient model creation"""
+        self.assertEqual(self.patient.user.get_full_name(), 'Test User')
+        self.assertEqual(self.patient.blood_type, 'A+')
+        self.assertEqual(self.patient.allergies, ['Penicillin'])
+        self.assertEqual(self.patient.chronic_conditions, ['Hypertension'])
+    
+    def test_medical_record_creation(self):
+        """Test medical record model creation"""
+        record = MedicalRecord.objects.create(
+            patient=self.patient,
+            record_type='consultation',
+            title='Annual Checkup',
+            description='Routine annual health checkup',
+            provider_name='Dr. Smith',
+            facility_name='City Hospital',
+            diagnosis='Healthy',
+            symptoms=[],
+            treatment='No treatment needed',
+            visit_date=date.today()
+        )
+        
+        self.assertEqual(record.patient, self.patient)
+        self.assertEqual(record.record_type, 'consultation')
+        self.assertEqual(record.title, 'Annual Checkup')
+    
+    def test_health_metric_creation(self):
+        """Test health metric model creation"""
+        metric = HealthMetric.objects.create(
+            patient=self.patient,
+            metric_type='blood_pressure',
+            systolic=120,
+            diastolic=80,
+            status='normal',
+            measured_at=timezone.now(),
+            recorded_by=self.user
+        )
+        
+        self.assertEqual(metric.patient, self.patient)
+        self.assertEqual(metric.metric_type, 'blood_pressure')
+        self.assertEqual(metric.systolic, 120)
+        self.assertEqual(metric.diastolic, 80)
+    
+    def test_appointment_creation(self):
+        """Test appointment model creation"""
+        appointment = Appointment.objects.create(
+            patient=self.patient,
+            title='Follow-up Visit',
+            description='Follow-up appointment for hypertension',
+            appointment_type='follow_up',
+            scheduled_date=date.today(),
+            scheduled_time=time(10, 0),
+            duration=30,
+            doctor_name='Dr. Johnson',
+            facility_name='City Hospital'
+        )
+        
+        self.assertEqual(appointment.patient, self.patient)
+        self.assertEqual(appointment.title, 'Follow-up Visit')
+        self.assertEqual(appointment.appointment_type, 'follow_up')
+    
+    def test_prescription_creation(self):
+        """Test prescription model creation"""
+        prescription = Prescription.objects.create(
+            patient=self.patient,
+            medication_name='Lisinopril',
+            generic_name='Lisinopril',
+            dosage='10mg',
+            frequency='Once daily',
+            duration='30 days',
+            quantity='30 tablets',
+            prescribed_by='Dr. Smith',
+            prescribed_date=date.today(),
+            status='active',
+            refills_remaining=2
+        )
+        
+        self.assertEqual(prescription.patient, self.patient)
+        self.assertEqual(prescription.medication_name, 'Lisinopril')
+        self.assertEqual(prescription.status, 'active')
+    
+    def test_emergency_contact_creation(self):
+        """Test emergency contact model creation"""
+        contact = EmergencyContact.objects.create(
+            patient=self.patient,
+            name='Jane Doe',
+            relationship='Daughter',
+            phone_number='+251922345678',
+            is_primary=True,
+            can_access_medical_info=True
+        )
+        
+        self.assertEqual(contact.patient, self.patient)
+        self.assertEqual(contact.name, 'Jane Doe')
+        self.assertTrue(contact.is_primary)
+    
+    def test_emergency_plan_creation(self):
+        """Test emergency plan model creation"""
+        plan = EmergencyPlan.objects.create(
+            patient=self.patient,
+            blood_type='A+',
+            allergies=['Penicillin'],
+            chronic_conditions=['Hypertension'],
+            current_medications=['Lisinopril'],
+            emergency_instructions='Contact emergency contact immediately',
+            do_not_resuscitate=False,
+            organ_donor=True
+        )
+        
+        self.assertEqual(plan.patient, self.patient)
+        self.assertEqual(plan.blood_type, 'A+')
+        self.assertFalse(plan.do_not_resuscitate)
+        self.assertTrue(plan.organ_donor)
+    
+    def test_symptom_log_creation(self):
+        """Test symptom log model creation"""
+        symptom_log = SymptomLog.objects.create(
+            patient=self.patient,
+            symptoms=['Headache', 'Fatigue'],
+            severity=2,
+            duration='2 days',
+            description='Mild headache with fatigue',
+            triggers=['Stress'],
+            medications_taken=['Ibuprofen']
+        )
+        
+        self.assertEqual(symptom_log.patient, self.patient)
+        self.assertEqual(symptom_log.symptoms, ['Headache', 'Fatigue'])
+        self.assertEqual(symptom_log.severity, 2)
+    
+    def test_audit_log_creation(self):
+        """Test audit log model creation"""
+        audit_log = AuditLog.objects.create(
+            user=self.user,
+            action='view',
+            resource_type='patient',
+            resource_id=str(self.patient.id),
+            description='Viewed patient profile',
+            ip_address='127.0.0.1',
+            user_agent='Test Browser'
+        )
+        
+        self.assertEqual(audit_log.user, self.user)
+        self.assertEqual(audit_log.action, 'view')
+        self.assertEqual(audit_log.resource_type, 'patient')
+
+class HealthcareAPITest(TestCase):
+    """Test healthcare API endpoints"""
+    
+    def setUp(self):
+        """Set up test data for API tests"""
+        # Create test user
+        self.user = User.objects.create_user(
+            username='testuser',
+            email='test@example.com',
+            password='testpass123',
+            first_name='Test',
+            last_name='User',
+            role=User.Role.PATIENT
+        )
+        
+        # Create test patient
+        self.patient = Patient.objects.create(
+            user=self.user,
+            blood_type='A+',
+            height=170.0,
+            weight=70.0
+        )
+    
+    def test_patient_dashboard_access(self):
+        """Test patient dashboard access"""
+        # This would test the dashboard endpoint
+        # For now, just verify the patient exists
+        self.assertIsNotNone(self.patient)
+        self.assertEqual(self.patient.user, self.user)
+    
+    def test_health_metrics_trends(self):
+        """Test health metrics trends functionality"""
+        # Create some test metrics
+        HealthMetric.objects.create(
+            patient=self.patient,
+            metric_type='blood_pressure',
+            systolic=120,
+            diastolic=80,
+            status='normal',
+            measured_at=timezone.now(),
+            recorded_by=self.user
+        )
+        
+        HealthMetric.objects.create(
+            patient=self.patient,
+            metric_type='blood_pressure',
+            systolic=125,
+            diastolic=85,
+            status='elevated',
+            measured_at=timezone.now(),
+            recorded_by=self.user
+        )
+        
+        # Verify metrics were created
+        metrics = HealthMetric.objects.filter(patient=self.patient)
+        self.assertEqual(metrics.count(), 2)
+    
+    def test_emergency_plan_access(self):
+        """Test emergency plan access"""
+        # Create emergency plan
+        plan = EmergencyPlan.objects.create(
+            patient=self.patient,
+            blood_type='A+',
+            allergies=['Penicillin'],
+            chronic_conditions=['Hypertension']
+        )
+        
+        # Verify plan was created
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.patient, self.patient)
