@@ -260,17 +260,11 @@ export default function ProviderDashboard() {
                 <CardDescription>Document patient symptoms, diagnosis, and treatment</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="grid md:grid-cols-2 gap-4">
+                <div className="grid md:grid-cols-1 gap-4">
                   <Link href="/dashboard/provider/visit-record">
                     <Button className="w-full h-20 bg-transparent border-2 border-dashed border-gray-300 hover:border-blue-500 hover:bg-blue-50">
                       <Plus className="w-6 h-6 mr-2" />
                       Create Visit Record
-                    </Button>
-                  </Link>
-                  <Link href="/dashboard/provider/patient-registration">
-                    <Button variant="outline" className="w-full h-20 bg-transparent border-2 border-dashed border-gray-300 hover:border-green-500 hover:bg-green-50">
-                      <User className="w-6 h-6 mr-2" />
-                      Register New Patient
                     </Button>
                   </Link>
                 </div>
