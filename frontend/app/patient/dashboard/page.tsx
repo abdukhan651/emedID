@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useOffline } from "@/hooks/useOffline"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -42,9 +43,11 @@ import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function PatientDashboard() {
-  const [isOffline, setIsOffline] = useState(false)
   const [notifications, setNotifications] = useState(3)
   const [activeTab, setActiveTab] = useState("overview")
+  const [offlineState, offlineActions] = useOffline()
+  const [syncMessage, setSyncMessage] = useState("")
+  const [showSyncModal, setShowSyncModal] = useState(false)
 
   const healthSummary = {
     bloodPressure: { value: "120/80", status: "normal", lastUpdated: "2024-01-15" },
@@ -195,10 +198,16 @@ export default function PatientDashboard() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {isOffline && (
+              {offlineState.isOffline && (
                 <Badge variant="destructive" className="flex items-center gap-1">
                   <WifiOff className="w-3 h-3" />
                   Offline Mode
+                </Badge>
+              )}
+              {offlineState.pendingChanges > 0 && (
+                <Badge variant="secondary" className="flex items-center gap-1">
+                  <Upload className="w-3 h-3" />
+                  {offlineState.pendingChanges} Pending
                 </Badge>
               )}
               <Button variant="outline" size="sm" className="relative bg-transparent">
@@ -646,8 +655,43 @@ export default function PatientDashboard() {
                       <h4 className="font-medium">Offline Mode</h4>
                       <p className="text-sm text-gray-600">Work without internet</p>
                     </div>
+                    <Switch defaultChecked disabled />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-medium">Auto-Sync</h4>
+                      <p className="text-sm text-gray-600">Sync data automatically</p>
+                    </div>
                     <Switch defaultChecked />
                   </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-medium">Manual Sync</h4>
+                      <p className="text-sm text-gray-600">Sync now</p>
+                    </div>
+                    <Button 
+                      size="sm" 
+                      onClick={async () => {
+                        try {
+                          setSyncMessage("Syncing...");
+                          const result = await offlineActions.manualSync();
+                          setSyncMessage(result.success ? "Sync successful!" : "Sync failed");
+                          setTimeout(() => setSyncMessage(""), 3000);
+                        } catch (error) {
+                          setSyncMessage("Sync failed");
+                          setTimeout(() => setSyncMessage(""), 3000);
+                        }
+                      }}
+                      disabled={offlineState.isSyncing || offlineState.pendingChanges === 0}
+                    >
+                      {offlineState.isSyncing ? "Syncing..." : "Sync"}
+                    </Button>
+                  </div>
+                  {syncMessage && (
+                    <div className="mt-2 text-sm text-gray-600">
+                      {syncMessage}
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <div>
                       <h4 className="font-medium">Auto-Sync</h4>

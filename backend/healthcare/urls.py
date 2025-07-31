@@ -28,6 +28,20 @@ urlpatterns = [
     # Pharmacy Services
     path('pharmacy/verify-prescription/', views.verify_prescription, name='verify-prescription'),
     
+    # Provider/Doctor Specific APIs
+    path('providers/dashboard-stats/', views.provider_dashboard_stats, name='provider-dashboard-stats'),
+    path('providers/patients/search/', views.provider_patient_search, name='provider-patient-search'),
+    path('providers/recent-patients/', views.provider_recent_patients, name='provider-recent-patients'),
+    path('providers/today-schedule/', views.provider_today_schedule, name='provider-today-schedule'),
+    path('providers/visit-records/', views.provider_visit_records, name='provider-visit-records'),
+    
+    # Lab Results Management
+    path('lab-results/', views.create_lab_result, name='create-lab-result'),
+    path('lab-results/pending/', views.pending_lab_results, name='pending-lab-results'),
+    
+    # Visit Record Management
+    path('visits/', views.create_visit_record, name='create-visit-record'),
+    
     # Audit Logs (Admin only)
     path('audit/logs/', views.audit_logs, name='audit-logs'),
 ] 

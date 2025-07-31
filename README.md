@@ -4,7 +4,7 @@
 
 ## 🚀 Contributors
 
-- **Abdrehim Shemsu**
+- **Abdrehim Shemsu** -**email** **abdukhan651@gmail.com**
 - **Efrem Alemnew**
 - **Abdlhamid Heyredin**
 

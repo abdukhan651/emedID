@@ -13,6 +13,7 @@ from .models import (
     Patient, MedicalRecord, HealthMetric, Appointment, Prescription,
     EmergencyContact, EmergencyPlan, SymptomLog, AuditLog
 )
+from users.models import User
 from .serializers import (
     PatientSerializer, PatientCreateSerializer, MedicalRecordSerializer,
     HealthMetricSerializer, AppointmentSerializer, PrescriptionSerializer,
@@ -468,3 +469,336 @@ def verify_prescription(request):
         
     except Prescription.DoesNotExist:
         return Response({'error': 'Prescription not found'}, status=404)
+
+# Add these new provider-specific views at the end of the file
+
+# Provider Dashboard Views
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def provider_dashboard_stats(request):
+    """Get provider dashboard statistics"""
+    user = request.user
+    
+    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+        return Response({'error': 'Unauthorized'}, status=403)
+    
+    # Get today's date
+    today = timezone.now().date()
+    
+    # Today's appointments
+    today_appointments = Appointment.objects.filter(
+        scheduled_date=today,
+        doctor_name__icontains=user.get_full_name()
+    )
+    
+    # Active cases (patients with recent visits)
+    active_cases = MedicalRecord.objects.filter(
+        provider_name__icontains=user.get_full_name(),
+        visit_date__gte=today - timedelta(days=30)
+    ).values('patient').distinct().count()
+    
+    # Pending lab results (mock data for now)
+    pending_lab_results = 8  # This would come from lab results model
+    
+    # Weekly prescriptions
+    week_start = today - timedelta(days=today.weekday())
+    weekly_prescriptions = Prescription.objects.filter(
+        prescribed_by__icontains=user.get_full_name(),
+        prescribed_date__gte=week_start
+    ).count()
+    
+    return Response({
+        'today_patients': today_appointments.count(),
+        'pending_appointments': today_appointments.filter(status='pending').count(),
+        'active_cases': active_cases,
+        'pending_lab_results': pending_lab_results,
+        'weekly_prescriptions': weekly_prescriptions
+    })
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def provider_patient_search(request):
+    """Search patients for providers"""
+    user = request.user
+    
+    if user.role not in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        return Response({'error': 'Unauthorized'}, status=403)
+    
+    query = request.query_params.get('q', '')
+    consent_verified = request.query_params.get('consent_verified', 'true') == 'true'
+    
+    # Base queryset - all patients for admin, filtered for doctors
+    if user.role == User.Role.ADMIN:
+        patients = Patient.objects.all()
+    else:
+        # For doctors/nurses, get patients they've treated
+        patients = Patient.objects.filter(
+            medical_records__provider_name__icontains=user.get_full_name()
+        ).distinct()
+    
+    # Apply search filter
+    if query:
+        patients = patients.filter(
+            Q(user__first_name__icontains=query) |
+            Q(user__last_name__icontains=query) |
+            Q(user__phone_number__icontains=query) |
+            Q(user__fayda_id__icontains=query)
+        )
+    
+    # Apply consent filter
+    if consent_verified:
+        patients = patients.filter(data_sharing_consent=True)
+    
+    # Paginate results
+    paginator = PageNumberPagination()
+    paginated_patients = paginator.paginate_queryset(patients, request)
+    
+    serializer = PatientSerializer(paginated_patients, many=True)
+    return paginator.get_paginated_response(serializer.data)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def provider_recent_patients(request):
+    """Get recent patients for provider"""
+    user = request.user
+    
+    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+        return Response({'error': 'Unauthorized'}, status=403)
+    
+    # Get recent patients (last 30 days)
+    recent_patients = Patient.objects.filter(
+        medical_records__provider_name__icontains=user.get_full_name(),
+        medical_records__visit_date__gte=timezone.now().date() - timedelta(days=30)
+    ).distinct()[:10]
+    
+    # Add additional data for each patient
+    patient_data = []
+    for patient in recent_patients:
+        latest_record = patient.medical_records.filter(
+            provider_name__icontains=user.get_full_name()
+        ).order_by('-visit_date').first()
+        
+        patient_data.append({
+            'id': patient.id,
+            'name': patient.user.get_full_name(),
+            'age': (timezone.now().date() - patient.user.date_of_birth).days // 365 if patient.user.date_of_birth else None,
+            'last_visit': latest_record.visit_date if latest_record else None,
+            'condition': latest_record.diagnosis if latest_record else 'No recent visits',
+            'status': 'stable'  # This would be calculated based on health metrics
+        })
+    
+    return Response(patient_data)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def provider_today_schedule(request):
+    """Get today's schedule for provider"""
+    user = request.user
+    
+    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+        return Response({'error': 'Unauthorized'}, status=403)
+    
+    today = timezone.now().date()
+    appointments = Appointment.objects.filter(
+        scheduled_date=today,
+        doctor_name__icontains=user.get_full_name()
+    ).order_by('scheduled_time')
+    
+    schedule_data = []
+    for appointment in appointments:
+        schedule_data.append({
+            'time': appointment.scheduled_time.strftime('%H:%M'),
+            'patient': appointment.patient.user.get_full_name(),
+            'type': appointment.appointment_type.replace('_', ' ').title(),
+            'status': appointment.status,
+            'id': appointment.id
+        })
+    
+    return Response(schedule_data)
+
+# Lab Results Management
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def create_lab_result(request):
+    """Create new lab result"""
+    user = request.user
+    
+    if user.role not in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        return Response({'error': 'Unauthorized'}, status=403)
+    
+    # Create lab result as medical record
+    patient_id = request.data.get('patient_id')
+    test_name = request.data.get('test_name')
+    results = request.data.get('results')
+    notes = request.data.get('notes', '')
+    
+    try:
+        patient = Patient.objects.get(id=patient_id)
+        
+        lab_record = MedicalRecord.objects.create(
+            patient=patient,
+            record_type='lab_result',
+            title=f"Lab Result: {test_name}",
+            description=f"Laboratory test results for {test_name}",
+            provider_name=user.get_full_name(),
+            facility_name=request.data.get('facility_name', ''),
+            diagnosis=results,
+            notes=notes,
+            visit_date=timezone.now().date(),
+            is_emergency_accessible=True
+        )
+        
+        # Log the action
+        AuditService.log_action(
+            user=user,
+            action='create',
+            resource_type='lab_result',
+            resource_id=str(lab_record.id),
+            description=f"Created lab result for {patient.user.get_full_name()}",
+            ip_address=request.META.get('REMOTE_ADDR'),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')
+        )
+        
+        return Response(MedicalRecordSerializer(lab_record).data)
+        
+    except Patient.DoesNotExist:
+        return Response({'error': 'Patient not found'}, status=404)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def pending_lab_results(request):
+    """Get pending lab results for provider"""
+    user = request.user
+    
+    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+        return Response({'error': 'Unauthorized'}, status=403)
+    
+    # Get lab results that need review (mock implementation)
+    pending_results = MedicalRecord.objects.filter(
+        record_type='lab_result',
+        provider_name__icontains=user.get_full_name(),
+        created_at__gte=timezone.now() - timedelta(days=7)
+    ).order_by('-created_at')
+    
+    serializer = MedicalRecordSerializer(pending_results, many=True)
+    return Response(serializer.data)
+
+# Enhanced Visit Record Management
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def create_visit_record(request):
+    """Create new visit record"""
+    user = request.user
+    
+    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+        return Response({'error': 'Unauthorized'}, status=403)
+    
+    patient_id = request.data.get('patient_id')
+    visit_type = request.data.get('visit_type')
+    chief_complaint = request.data.get('chief_complaint')
+    symptoms = request.data.get('symptoms')
+    vital_signs = request.data.get('vital_signs', {})
+    examination = request.data.get('examination')
+    diagnosis = request.data.get('diagnosis')
+    treatment = request.data.get('treatment')
+    medications = request.data.get('medications', [])
+    follow_up = request.data.get('follow_up')
+    notes = request.data.get('notes')
+    
+    try:
+        patient = Patient.objects.get(id=patient_id)
+        
+        # Create visit record
+        visit_record = MedicalRecord.objects.create(
+            patient=patient,
+            record_type='consultation',
+            title=f"{visit_type} - {patient.user.get_full_name()}",
+            description=chief_complaint,
+            provider_name=user.get_full_name(),
+            facility_name=request.data.get('facility_name', ''),
+            diagnosis=diagnosis,
+            symptoms=symptoms,
+            treatment=treatment,
+            notes=notes,
+            visit_date=timezone.now().date(),
+            is_emergency_accessible=True
+        )
+        
+        # Record vital signs as health metrics
+        if vital_signs.get('blood_pressure'):
+            bp_parts = vital_signs['blood_pressure'].split('/')
+            if len(bp_parts) == 2:
+                HealthMetric.objects.create(
+                    patient=patient,
+                    metric_type='blood_pressure',
+                    systolic=int(bp_parts[0]),
+                    diastolic=int(bp_parts[1]),
+                    status='normal',  # This would be calculated
+                    measured_at=timezone.now(),
+                    recorded_by=user,
+                    notes=f"Recorded during {visit_type}"
+                )
+        
+        # Create prescriptions if medications provided
+        for med in medications:
+            if med.get('name') and med.get('dosage'):
+                Prescription.objects.create(
+                    patient=patient,
+                    medical_record=visit_record,
+                    medication_name=med['name'],
+                    dosage=med['dosage'],
+                    frequency=med.get('frequency', ''),
+                    duration=med.get('duration', ''),
+                    quantity=med.get('quantity', ''),
+                    prescribed_by=user.get_full_name(),
+                    prescribed_date=timezone.now().date(),
+                    status='active',
+                    instructions=med.get('instructions', ''),
+                    refills_remaining=med.get('refills', 0)
+                )
+        
+        # Log the action
+        AuditService.log_action(
+            user=user,
+            action='create',
+            resource_type='visit_record',
+            resource_id=str(visit_record.id),
+            description=f"Created visit record for {patient.user.get_full_name()}",
+            ip_address=request.META.get('REMOTE_ADDR'),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')
+        )
+        
+        return Response(MedicalRecordSerializer(visit_record).data)
+        
+    except Patient.DoesNotExist:
+        return Response({'error': 'Patient not found'}, status=404)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def provider_visit_records(request):
+    """Get visit records for provider"""
+    user = request.user
+    
+    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+        return Response({'error': 'Unauthorized'}, status=403)
+    
+    visit_records = MedicalRecord.objects.filter(
+        record_type='consultation',
+        provider_name__icontains=user.get_full_name()
+    ).order_by('-visit_date')
+    
+    # Apply filters
+    patient_id = request.query_params.get('patient_id')
+    if patient_id:
+        visit_records = visit_records.filter(patient_id=patient_id)
+    
+    date_from = request.query_params.get('date_from')
+    if date_from:
+        visit_records = visit_records.filter(visit_date__gte=date_from)
+    
+    # Paginate results
+    paginator = PageNumberPagination()
+    paginated_records = paginator.paginate_queryset(visit_records, request)
+    
+    serializer = MedicalRecordSerializer(paginated_records, many=True)
+    return paginator.get_paginated_response(serializer.data)
