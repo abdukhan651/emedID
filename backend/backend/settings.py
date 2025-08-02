@@ -207,3 +207,17 @@ FAYDA_TEST_ID_2 = config('FAYDA_TEST_ID_2')
 # Development/Testing Settings
 FAYDA_TEST_MODE = config('FAYDA_TEST_MODE', default=False, cast=bool)
 FAYDA_FALLBACK_AUTH = config('FAYDA_FALLBACK_AUTH', default=True, cast=bool)
+
+
+EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=False, cast=bool)
+EMAIL_USE_SSL = config('EMAIL_USE_SSL', default=True, cast=bool)
+
+
+# Email Configuration
+EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = config('EMAIL_HOST')
+EMAIL_PORT = config('EMAIL_PORT', cast=int)
+EMAIL_USE_TLS = config('EMAIL_USE_TLS', cast=bool)
+EMAIL_HOST_USER = config('EMAIL_USER')
+EMAIL_HOST_PASSWORD = config('EMAIL_PASS')
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL')  # Must match EMAIL_USER!

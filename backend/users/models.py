@@ -1105,3 +1105,25 @@ class EmergencyAccessLog(models.Model):
         if self.access_time:
             self.access_duration = int((self.access_ended_at - self.access_time).total_seconds())
         self.save()
+
+class RecordAccessRequest(models.Model):
+    """Model for tracking OTP-based record access requests"""
+    provider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='access_requests_made')
+    patient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='access_requests_received')
+    otp_hash = models.CharField(max_length=256)
+    expires_at = models.DateTimeField()
+    is_used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = _('Record Access Request')
+        verbose_name_plural = _('Record Access Requests')
+
+    def __str__(self):
+        return f"Request from {self.provider.username} to {self.patient.username} at {self.created_at}"
+
+    def is_valid(self):
+        """Check if the OTP request is still valid (not used and not expired)."""
+        from django.utils import timezone
+        return not self.is_used and timezone.now() < self.expires_at

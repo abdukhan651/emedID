@@ -1300,11 +1300,27 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
+        otp = self.request.query_params.get('otp')
+
         if user.has_role('patient'):
             return MedicalRecord.objects.filter(patient__user=user)
-        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
-            return MedicalRecord.objects.all()
-        return MedicalRecord.objects.none()
+
+        if not otp:
+            return MedicalRecord.objects.none()
+
+        try:
+            otp_hash = hashlib.sha256(str(otp).encode()).hexdigest()
+            access_request = RecordAccessRequest.objects.get(
+                provider=user,
+                otp_hash=otp_hash,
+                is_used=False,
+                expires_at__gte=timezone.now()
+            )
+            access_request.is_used = True
+            access_request.save()
+            return MedicalRecord.objects.filter(patient=access_request.patient)
+        except RecordAccessRequest.DoesNotExist:
+            return MedicalRecord.objects.none()
     
     def perform_create(self, serializer):
         record = serializer.save()

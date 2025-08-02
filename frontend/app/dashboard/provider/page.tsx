@@ -12,7 +12,60 @@ import Link from "next/link"
 import { Navigation } from "@/components/Navigation"
 import { apiService, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule } from "@/lib/api"
 
+interface MedicalRecord {
+  id: number;
+  title: string;
+  description: string;
+  visit_date: string;
+}
+
 export default function ProviderDashboard() {
+  const [patientIdentifier, setPatientIdentifier] = useState("")
+  const [otp, setOtp] = useState("")
+  const [accessStep, setAccessStep] = useState("request") // "request", "verify", "records"
+  const [records, setRecords] = useState<MedicalRecord[]>([])
+  const [recordsLoading, setRecordsLoading] = useState(false)
+  const [recordsError, setRecordsError] = useState<string | null>(null)
+
+  const handleRequestAccess = async () => {
+    setRecordsError(null)
+    if (!patientIdentifier) {
+      setRecordsError("Patient identifier is required.")
+      return
+    }
+    try {
+      const response = await apiService.requestRecordAccess(patientIdentifier)
+      if (response.success) {
+        setAccessStep("verify")
+      } else {
+        setRecordsError(response.error || "Failed to request access.")
+      }
+    } catch (error) {
+      setRecordsError("An error occurred while requesting access.")
+    }
+  }
+
+  const handleVerifyOtp = async () => {
+    setRecordsError(null)
+    setRecordsLoading(true)
+    try {
+      const response = await apiService.getMedicalRecords(patientIdentifier, otp)
+      if (response.success && Array.isArray(response.data)) {
+        setRecords(response.data as MedicalRecord[])
+        setAccessStep("records")
+      } else if (response.success) {
+        // Handle cases where response.data is not an array (e.g., single object)
+        setRecords(Array.isArray(response.data) ? response.data : [response.data].filter(Boolean) as MedicalRecord[]);
+        setAccessStep("records");
+      } else {
+        setRecordsError(response.error || "Failed to verify OTP.")
+      }
+    } catch (error) {
+      setRecordsError("An error occurred while verifying OTP.")
+    } finally {
+      setRecordsLoading(false)
+    }
+  }
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedPatient, setSelectedPatient] = useState<any>(null)
   const [dashboardStats, setDashboardStats] = useState<ProviderDashboardStats | null>(null)
@@ -400,7 +453,51 @@ export default function ProviderDashboard() {
               <CardDescription>Access and manage patient medical records</CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-gray-500">Medical records interface will be implemented here.</p>
+              {accessStep === "request" && (
+                <div className="space-y-4">
+                  <div>
+                    <label htmlFor="patientId" className="block text-sm font-medium text-gray-700">Patient eMedID or Fayda ID</label>
+                    <Input id="patientId" type="text" placeholder="Enter patient ID" value={patientIdentifier} onChange={(e) => setPatientIdentifier(e.target.value)} />
+                  </div>
+                  <Button onClick={handleRequestAccess}>Request Access</Button>
+                  {recordsError && <p className="text-red-500 text-sm">{recordsError}</p>}
+                </div>
+              )}
+              {accessStep === "verify" && (
+                <div className="space-y-4">
+                  <p>An OTP has been sent to the patient's registered email. Please ask the patient for the code to proceed.</p>
+                  <div>
+                    <label htmlFor="otp" className="block text-sm font-medium text-gray-700">One-Time Password (OTP)</label>
+                    <Input id="otp" type="text" placeholder="Enter OTP from patient" value={otp} onChange={(e) => setOtp(e.target.value)} />
+                  </div>
+                  <Button onClick={handleVerifyOtp} disabled={recordsLoading}>
+                    {recordsLoading ? "Verifying..." : "View Records"}
+                  </Button>
+                  <Button variant="outline" onClick={() => setAccessStep("request")}>Back</Button>
+                  {recordsError && <p className="text-red-500 text-sm">{recordsError}</p>}
+                </div>
+              )}
+              {accessStep === "records" && (
+                <div>
+                  <h3 className="text-lg font-medium">Medical Records for {patientIdentifier}</h3>
+                  <Button variant="outline" onClick={() => { setAccessStep("request"); setRecords([]); setPatientIdentifier(""); setOtp("") }}>Start New Search</Button>
+                  <div className="mt-4 space-y-4">
+                    {recordsLoading ? (
+                      <p>Loading records...</p>
+                    ) : records.length > 0 ? (
+                      records.map((record, index) => (
+                        <div key={`${record.id}-${index}`} className="p-4 border rounded-lg">
+                          <h4 className="font-medium">{record.title}</h4>
+                          <p className="text-sm text-gray-600">{record.description}</p>
+                          <div className="text-xs text-gray-500 mt-2">{record.visit_date}</div>
+                        </div>
+                      ))
+                    ) : (
+                      <p>No records found for this patient.</p>
+                    )}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

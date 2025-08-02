@@ -7,7 +7,7 @@ from rest_framework.pagination import PageNumberPagination
 from django.contrib.auth import authenticate
 from django.utils import timezone
 from django.db.models import Q
-from .models import User, UserRole, FaydaVerification, UserSession, RoleVerificationRequest, RoleVerificationDocument, Permission, RolePermission, UserPermission, AuditLog, DataAccessLog, ConsentLog, ComplianceReport
+from .models import User, UserRole, FaydaVerification, UserSession, RoleVerificationRequest, RoleVerificationDocument, Permission, RolePermission, UserPermission, AuditLog, DataAccessLog, ConsentLog, ComplianceReport, RecordAccessRequest
 from .serializers import (UserSerializer, UserRegistrationSerializer, 
                          FaydaVerificationSerializer, LoginSerializer,
                          RoleVerificationRequestSerializer, RoleVerificationDocumentSerializer,
@@ -15,11 +15,65 @@ from .serializers import (UserSerializer, UserRegistrationSerializer,
                          RoleApprovalSerializer, VerificationRequirementsSerializer)
 from .services import FaydaOIDCService, RoleManagementService, RoleVerificationService, PermissionService, AuditService, RegistrationService, PINAuthenticationService, TokenAccessService, EmergencyAccessService, OfflineAccessService, QRCodeService
 from .decorators import require_permission, require_role, require_any_role
+import random
+import hashlib
+from django.core.mail import send_mail
+from django.template.loader import render_to_string
+from datetime import timedelta
 
 class StandardResultsSetPagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = 'page_size'
     max_page_size = 100
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@require_any_role('doctor', 'nurse', 'admin')
+def request_record_access(request):
+    """
+    Request access to a patient's records by sending an OTP to their email.
+    """
+    patient_identifier = request.data.get('patient_identifier')
+    if not patient_identifier:
+        return Response({'error': 'Patient identifier (eMedID or Fayda ID) is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        patient = User.objects.get(Q(emed_id=patient_identifier) | Q(fayda_id=patient_identifier))
+    except User.DoesNotExist:
+        return Response({'error': 'Patient not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    provider = request.user
+
+    # Generate OTP
+    otp_code = random.randint(100000, 999999)
+    otp_hash = hashlib.sha256(str(otp_code).encode()).hexdigest()
+    expires_at = timezone.now() + timedelta(minutes=10)
+
+    # Create RecordAccessRequest
+    RecordAccessRequest.objects.create(
+        provider=provider,
+        patient=patient,
+        otp_hash=otp_hash,
+        expires_at=expires_at
+    )
+
+    # Send email
+    subject = 'Your eMedID Verification Code'
+    html_message = render_to_string('users/otp_email.html', {
+        'patient_name': patient.get_full_name(),
+        'provider_name': provider.get_full_name(),
+        'facility_name': "Addis Ababa General Hospital", # Replace with actual facility name
+        'otp_code': otp_code,
+    })
+    plain_message = f"Your eMedID access code is: {otp_code}"
+    from_email = 'no-reply@emedid.com'
+    to_email = patient.email
+
+    try:
+        send_mail(subject, plain_message, from_email, [to_email], html_message=html_message)
+        return Response({'status': 'otp_sent'}, status=status.HTTP_200_OK)
+    except Exception as e:
+        return Response({'error': f'Failed to send email: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])

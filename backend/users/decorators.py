@@ -66,13 +66,7 @@ def require_any_role(*roles):
                 return JsonResponse({'error': 'Authentication required'}, status=403)
             
             # Check if user has any of the roles assigned
-            has_any_role = any(request.user.has_role(role) for role in roles)
-            if not has_any_role:
-                return JsonResponse({'error': f'One of these roles required: {", ".join(roles)}'}, status=403)
-            
-            # Check if current session role is one of the required roles
-            current_role = request.session.get('current_role')
-            if current_role not in roles:
+            if not any(request.user.has_role(role) for role in roles):
                 return JsonResponse({'error': f'One of these roles required: {", ".join(roles)}'}, status=403)
             
             return view_func(request, *args, **kwargs)

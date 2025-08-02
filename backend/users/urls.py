@@ -80,6 +80,9 @@ urlpatterns = [
     path('export-verifications/', views.export_verifications, name='export_verifications'),
     path('export-system-stats/', views.export_system_stats, name='export_system_stats'),
     
+    # Record Access
+    path('records/request-access/', views.request_record_access, name='request_record_access'),
+
     # NEW AUTHENTICATION URLs
     
     # eMedID and PIN authentication
@@ -107,4 +110,5 @@ urlpatterns = [
     
     # Test endpoints
     path('assign-test-doctor-role/', views.assign_test_doctor_role, name='assign_test_doctor_role'),
-] 
+]
+ 
