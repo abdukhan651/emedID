@@ -5,8 +5,8 @@ app_name = 'users'
 
 urlpatterns = [
     # Existing URLs
-    path('users/', views.get_users_list, name='get_users_list'),
-    path('users/<int:user_id>/', views.get_user_detail, name='get_user_detail'),
+    path('', views.get_users_list, name='get_users_list'),
+    path('<int:user_id>/', views.get_user_detail, name='get_user_detail'),
     path('register/', views.UserRegistrationView.as_view(), name='user_registration'),
     path('profile/', views.UserProfileView.as_view(), name='user_profile'),
     
@@ -104,4 +104,7 @@ urlpatterns = [
     path('create-offline-token/', views.create_offline_token, name='create_offline_token'),
     path('validate-offline-token/', views.validate_offline_token, name='validate_offline_token'),
     path('sync-offline-changes/', views.sync_offline_changes, name='sync_offline_changes'),
+    
+    # Test endpoints
+    path('assign-test-doctor-role/', views.assign_test_doctor_role, name='assign_test_doctor_role'),
 ] 

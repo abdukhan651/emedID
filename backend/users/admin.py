@@ -1,7 +1,23 @@
 from django.contrib import admin
 from django.contrib.auth.models import Permission as DjangoPermission
 from django.contrib.auth.forms import UserCreationForm
+from django import forms
 from .models import User, UserRole, FaydaVerification, UserSession, RoleVerificationRequest, RoleVerificationDocument, Permission as CustomPermission, RolePermission, UserPermission, AuditLog, DataAccessLog, ConsentLog, ComplianceReport
+
+class UserChangeForm(forms.ModelForm):
+    """Custom form for updating existing users"""
+    
+    class Meta:
+        model = User
+        fields = ('username', 'first_name', 'last_name', 'email', 'is_active', 'is_staff', 'is_superuser', 'groups', 'fayda_id', 'fayda_verified', 'fayda_verification_date', 'biometric_hash', 'phone_number', 'date_of_birth', 'profile_picture', 'address', 'emergency_contact', 'data_consent', 'consent_date')
+        # Note: password field is excluded for updates since users authenticate via OIDC
+        
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Make password field optional for updates
+        if self.instance and self.instance.pk:
+            # This is an update, password is not required
+            pass
 
 class UserRoleInline(admin.TabularInline):
     """Inline admin for UserRole"""
@@ -22,18 +38,18 @@ class UserPermissionInline(admin.TabularInline):
 class UserAdmin(admin.ModelAdmin):
     """Custom User admin with role and permission management"""
     model = User
-    form = UserCreationForm
-    add_form = UserCreationForm
+    form = UserChangeForm  # Use UserChangeForm for updates
+    add_form = UserCreationForm  # Keep UserCreationForm for new users
     inlines = [UserRoleInline, UserPermissionInline]
-    list_display = ('username', 'email', 'get_full_name', 'fayda_id', 'get_roles_display', 'get_permissions_count', 'is_active')
+    list_display = ('username', 'email', 'get_full_name', 'fayda_id','is_active')
     list_filter = ('is_active', 'fayda_verified', 'data_consent')
     search_fields = ('username', 'email', 'first_name', 'last_name', 'fayda_id')
     ordering = ('username',)
     
     fieldsets = (
-        (None, {'fields': ('username', 'password')}),
+        (None, {'fields': ('username',)}),  # Remove password field for updates
         ('Personal info', {'fields': ('first_name', 'last_name', 'email')}),
-        ('Permissions', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')}),
+        ('Permissions', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups')}),
         ('Important dates', {'fields': ('last_login', 'date_joined')}),
         ('Fayda Integration', {
             'fields': ('fayda_id', 'fayda_verified', 'fayda_verification_date', 'biometric_hash')
@@ -68,17 +84,24 @@ class UserAdmin(admin.ModelAdmin):
     get_permissions_count.short_description = 'Permissions'
     
     def get_form(self, request, obj=None, **kwargs):
-        """Use special form during user creation"""
+        """Use different forms for create vs update"""
         defaults = {}
         if obj is None:
+            # Creating a new user - use UserCreationForm
             defaults['form'] = self.add_form
+        else:
+            # Updating existing user - use UserChangeForm
+            defaults['form'] = self.form
         defaults.update(kwargs)
         return super().get_form(request, obj, **defaults)
     
     def save_model(self, request, obj, form, change):
         """Save the user model"""
         if not change:  # Creating a new user
-            obj.set_password(form.cleaned_data['password1'])
+            # Only set password for new users
+            if hasattr(form, 'cleaned_data') and 'password1' in form.cleaned_data:
+                obj.set_password(form.cleaned_data['password1'])
+        # For updates, just save normally (no password change needed)
         super().save_model(request, obj, form, change)
 
 @admin.register(AuditLog)

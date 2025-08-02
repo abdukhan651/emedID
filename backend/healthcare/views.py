@@ -1652,8 +1652,9 @@ def provider_dashboard_stats(request):
     """Get provider dashboard statistics"""
     user = request.user
     
-    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
-        return Response({'error': 'Unauthorized'}, status=403)
+    # Fix: Use new multi-role system instead of old single role field
+    if not user.has_role('doctor') and not user.has_role('nurse'):
+        return Response({'error': 'Unauthorized - Requires doctor or nurse role'}, status=403)
     
     # Get today's date
     today = timezone.now().date()

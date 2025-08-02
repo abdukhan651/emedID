@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,58 +10,89 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Stethoscope, Search, Users, FileText, Plus, AlertTriangle, Shield, Bot, Upload, Eye, User } from "lucide-react"
 import Link from "next/link"
 import { Navigation } from "@/components/Navigation"
+import { apiService, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule } from "@/lib/api"
 
 export default function ProviderDashboard() {
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedPatient, setSelectedPatient] = useState<any>(null)
+  const [dashboardStats, setDashboardStats] = useState<ProviderDashboardStats | null>(null)
+  const [statsLoading, setStatsLoading] = useState(true)
+  const [statsError, setStatsError] = useState<string | null>(null)
+  const [recentPatients, setRecentPatients] = useState<ProviderRecentPatient[]>([])
+  const [recentPatientsLoading, setRecentPatientsLoading] = useState(true)
+  const [recentPatientsError, setRecentPatientsError] = useState<string | null>(null)
+  const [todaySchedule, setTodaySchedule] = useState<ProviderTodaySchedule[]>([])
+  const [scheduleLoading, setScheduleLoading] = useState(true)
+  const [scheduleError, setScheduleError] = useState<string | null>(null)
 
-  const recentPatients = [
-    {
-      id: 1,
-      name: "John Doe",
-      age: 45,
-      lastVisit: "2024-01-15",
-      condition: "Hypertension",
-      status: "stable",
-    },
-    {
-      id: 2,
-      name: "Jane Smith",
-      age: 32,
-      lastVisit: "2024-01-14",
-      condition: "Diabetes",
-      status: "monitoring",
-    },
-    {
-      id: 3,
-      name: "Robert Johnson",
-      age: 58,
-      lastVisit: "2024-01-13",
-      condition: "Cardiac Checkup",
-      status: "follow-up",
-    },
-  ]
+  // Fetch dashboard stats on component mount
+  useEffect(() => {
+    const loadDashboardStats = async () => {
+      try {
+        setStatsLoading(true)
+        setStatsError(null)
+        const response = await apiService.getProviderDashboardStats()
+        if (response.success) {
+          setDashboardStats(response.data as ProviderDashboardStats)
+        } else {
+          setStatsError(response.error || 'Failed to load dashboard stats')
+        }
+      } catch (error) {
+        setStatsError('Failed to load dashboard stats')
+        console.error('Error loading dashboard stats:', error)
+      } finally {
+        setStatsLoading(false)
+      }
+    }
 
-  const todaySchedule = [
-    {
-      time: "09:00",
-      patient: "Alice Brown",
-      type: "Consultation",
-      status: "confirmed",
-    },
-    {
-      time: "10:30",
-      patient: "David Wilson",
-      type: "Follow-up",
-      status: "in-progress",
-    },
-    {
-      time: "14:00",
-      patient: "Emma Davis",
-      type: "New Patient",
-      status: "pending",
-    },
-  ]
+    loadDashboardStats()
+  }, [])
+
+  // Fetch recent patients on component mount
+  useEffect(() => {
+    const loadRecentPatients = async () => {
+      try {
+        setRecentPatientsLoading(true)
+        setRecentPatientsError(null)
+        const response = await apiService.getProviderRecentPatients()
+        if (response.success) {
+          setRecentPatients(response.data as ProviderRecentPatient[])
+        } else {
+          setRecentPatientsError(response.error || 'Failed to load recent patients')
+        }
+      } catch (error) {
+        setRecentPatientsError('Failed to load recent patients')
+        console.error('Error loading recent patients:', error)
+      } finally {
+        setRecentPatientsLoading(false)
+      }
+    }
+
+    loadRecentPatients()
+  }, [])
+
+  // Fetch today's schedule on component mount
+  useEffect(() => {
+    const loadTodaySchedule = async () => {
+      try {
+        setScheduleLoading(true)
+        setScheduleError(null)
+        const response = await apiService.getProviderTodaySchedule()
+        if (response.success) {
+          setTodaySchedule(response.data as ProviderTodaySchedule[])
+        } else {
+          setScheduleError(response.error || 'Failed to load today\'s schedule')
+        }
+      } catch (error) {
+        setScheduleError('Failed to load today\'s schedule')
+        console.error('Error loading today\'s schedule:', error)
+      } finally {
+        setScheduleLoading(false)
+      }
+    }
+
+    loadTodaySchedule()
+  }, [])
 
   return (
     <Navigation 
@@ -82,8 +113,16 @@ export default function ProviderDashboard() {
 
         {/* Overview Tab */}
         <TabsContent value="overview" className="space-y-6">
+          {/* Error Alert */}
+          {statsError && (
+            <Alert variant="destructive">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>{statsError}</AlertDescription>
+            </Alert>
+          )}
+          
           {/* Quick Actions */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
             <Card className="cursor-pointer hover:shadow-md transition-shadow">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-medium">New Visit</CardTitle>
@@ -103,31 +142,65 @@ export default function ProviderDashboard() {
               <CardContent>
                 <div className="flex items-center justify-between">
                   <Users className="w-8 h-8 text-green-500" />
-                  <span className="text-2xl font-bold">{todaySchedule.length}</span>
+                  <span className="text-2xl font-bold">
+                    {statsLoading ? '...' : dashboardStats?.today_patients || 0}
+                  </span>
                 </div>
               </CardContent>
             </Card>
 
             <Card className="cursor-pointer hover:shadow-md transition-shadow">
               <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-medium">Pending Records</CardTitle>
+                <CardTitle className="text-sm font-medium">Pending Appointments</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center justify-between">
                   <FileText className="w-8 h-8 text-orange-500" />
-                  <span className="text-2xl font-bold">5</span>
+                  <span className="text-2xl font-bold">
+                    {statsLoading ? '...' : dashboardStats?.pending_appointments || 0}
+                  </span>
                 </div>
               </CardContent>
             </Card>
 
             <Card className="cursor-pointer hover:shadow-md transition-shadow">
               <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-medium">AI Analysis</CardTitle>
+                <CardTitle className="text-sm font-medium">Active Cases</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center justify-between">
-                  <Bot className="w-8 h-8 text-purple-500" />
-                  <span className="text-2xl font-bold">3</span>
+                  <Users className="w-8 h-8 text-blue-500" />
+                  <span className="text-2xl font-bold">
+                    {statsLoading ? '...' : dashboardStats?.active_cases || 0}
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="cursor-pointer hover:shadow-md transition-shadow">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium">Weekly Prescriptions</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <FileText className="w-8 h-8 text-green-500" />
+                  <span className="text-2xl font-bold">
+                    {statsLoading ? '...' : dashboardStats?.weekly_prescriptions || 0}
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="cursor-pointer hover:shadow-md transition-shadow">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium">Pending Lab Results</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <AlertTriangle className="w-8 h-8 text-red-500" />
+                  <span className="text-2xl font-bold">
+                    {statsLoading ? '...' : dashboardStats?.pending_lab_results || 0}
+                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -145,29 +218,58 @@ export default function ProviderDashboard() {
                 <CardDescription>Patients you've seen recently</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="space-y-3">
-                  {recentPatients.map((patient) => (
-                    <div key={patient.id} className="flex items-center justify-between p-3 border rounded-lg">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
-                          <User className="w-4 h-4 text-blue-600" />
+                {recentPatientsError && (
+                  <Alert variant="destructive" className="mb-4">
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertDescription>{recentPatientsError}</AlertDescription>
+                  </Alert>
+                )}
+                
+                {recentPatientsLoading ? (
+                  <div className="space-y-3">
+                    {[1, 2, 3].map((i) => (
+                      <div key={i} className="flex items-center justify-between p-3 border rounded-lg animate-pulse">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 bg-gray-200 rounded-full"></div>
+                          <div>
+                            <div className="h-4 bg-gray-200 rounded w-24 mb-2"></div>
+                            <div className="h-3 bg-gray-200 rounded w-32"></div>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-medium">{patient.name}</p>
-                          <p className="text-sm text-gray-500">{patient.age} years • {patient.condition}</p>
+                        <div className="flex items-center gap-2">
+                          <div className="h-6 bg-gray-200 rounded w-16"></div>
+                          <div className="w-8 h-8 bg-gray-200 rounded"></div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={patient.status === 'stable' ? 'default' : 'secondary'}>
-                          {patient.status}
-                        </Badge>
-                        <Button variant="ghost" size="sm">
-                          <Eye className="w-4 h-4" />
-                        </Button>
+                    ))}
+                  </div>
+                ) : recentPatients.length === 0 ? (
+                  <p className="text-gray-500 text-center py-4">No recent patients found</p>
+                ) : (
+                  <div className="space-y-3">
+                    {recentPatients.map((patient) => (
+                      <div key={patient.id} className="flex items-center justify-between p-3 border rounded-lg">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                            <User className="w-4 h-4 text-blue-600" />
+                          </div>
+                          <div>
+                            <p className="font-medium">{patient.name}</p>
+                            <p className="text-sm text-gray-500">{patient.age} years • {patient.condition}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={patient.status === 'stable' ? 'default' : 'secondary'}>
+                            {patient.status}
+                          </Badge>
+                          <Button variant="ghost" size="sm">
+                            <Eye className="w-4 h-4" />
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -181,26 +283,57 @@ export default function ProviderDashboard() {
                 <CardDescription>Your appointments for today</CardDescription>
               </CardHeader>
               <CardContent>
+                {scheduleError && (
+                  <Alert variant="destructive" className="mb-4">
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertDescription>{scheduleError}</AlertDescription>
+                  </Alert>
+                )}
+                
                 <div className="space-y-3">
-                  {todaySchedule.map((appointment, index) => (
-                    <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
-                      <div className="flex items-center gap-3">
-                        <div className="text-sm font-mono text-gray-500 w-12">
-                          {appointment.time}
+                  {scheduleLoading ? (
+                    <div className="space-y-3">
+                      {[1, 2, 3].map((i) => (
+                        <div key={i} className="flex items-center justify-between p-3 border rounded-lg animate-pulse">
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 bg-gray-200 rounded-full"></div>
+                            <div>
+                              <div className="h-4 bg-gray-200 rounded w-24 mb-2"></div>
+                              <div className="h-3 bg-gray-200 rounded w-32"></div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="h-6 bg-gray-200 rounded w-16"></div>
+                            <div className="w-8 h-8 bg-gray-200 rounded"></div>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-medium">{appointment.patient}</p>
-                          <p className="text-sm text-gray-500">{appointment.type}</p>
-                        </div>
-                      </div>
-                      <Badge variant={
-                        appointment.status === 'confirmed' ? 'default' : 
-                        appointment.status === 'in-progress' ? 'secondary' : 'outline'
-                      }>
-                        {appointment.status}
-                      </Badge>
+                      ))}
                     </div>
-                  ))}
+                  ) : todaySchedule.length === 0 ? (
+                    <p className="text-gray-500 text-center py-4">No appointments scheduled for today.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {todaySchedule.map((appointment, index) => (
+                        <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
+                          <div className="flex items-center gap-3">
+                            <div className="text-sm font-mono text-gray-500 w-12">
+                              {appointment.time}
+                            </div>
+                            <div>
+                              <p className="font-medium">{appointment.patient}</p>
+                              <p className="text-sm text-gray-500">{appointment.type}</p>
+                            </div>
+                          </div>
+                          <Badge variant={
+                            appointment.status === 'confirmed' ? 'default' : 
+                            appointment.status === 'in-progress' ? 'secondary' : 'outline'
+                          }>
+                            {appointment.status}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

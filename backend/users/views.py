@@ -23,7 +23,7 @@ class StandardResultsSetPagination(PageNumberPagination):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def get_users_list(request):
     """Get list of all users with filtering and pagination"""
     try:
@@ -39,7 +39,7 @@ def get_users_list(request):
         
         # Apply filters
         if role:
-            queryset = queryset.filter(roles__name=role)
+            queryset = queryset.filter(user_roles__role=role)
         
         if status_filter:
             if status_filter == 'active':
@@ -58,20 +58,40 @@ def get_users_list(request):
         # Order by date joined (newest first)
         queryset = queryset.order_by('-date_joined')
         
-        # Pagination
-        paginator = StandardResultsSetPagination()
-        paginated_queryset = paginator.paginate_queryset(queryset, request)
+        # Simple pagination without DRF pagination
+        page = int(page)
+        page_size = int(page_size)
+        start = (page - 1) * page_size
+        end = start + page_size
+        
+        total_count = queryset.count()
+        paginated_queryset = queryset[start:end]
+        
+        print(f"🔍 DEBUG: paginated_queryset type: {type(paginated_queryset)}")
+        print(f"🔍 DEBUG: paginated_queryset count: {len(paginated_queryset)}")
         
         # Serialize the data
         serializer = UserSerializer(paginated_queryset, many=True)
         
-        return Response({
+        print(f"🔍 DEBUG: serializer.data type: {type(serializer.data)}")
+        print(f"🔍 DEBUG: serializer.data length: {len(serializer.data) if isinstance(serializer.data, list) else 'not a list'}")
+        
+        # Ensure we have a proper array
+        users_data = serializer.data if isinstance(serializer.data, list) else []
+        
+        response_data = {
             'success': True,
-            'data': serializer.data,
-            'count': paginator.page.paginator.count,
-            'next': paginator.get_next_link(),
-            'previous': paginator.get_previous_link(),
-        })
+            'data': users_data,
+            'count': total_count,
+            'next': f"?page={page + 1}&page_size={page_size}" if end < total_count else None,
+            'previous': f"?page={page - 1}&page_size={page_size}" if page > 1 else None,
+        }
+        
+        print(f"🔍 DEBUG: get_users_list returning {len(users_data)} users")
+        print(f"🔍 DEBUG: Response data type: {type(users_data)}")
+        print(f"🔍 DEBUG: Response structure: {response_data}")
+        
+        return Response(response_data)
         
     except Exception as e:
         return Response({
@@ -81,7 +101,7 @@ def get_users_list(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def get_user_detail(request, user_id):
     """Get detailed information about a specific user"""
     try:
@@ -332,18 +352,30 @@ def switch_role(request):
         if not user.has_role(role_id):
             return Response({'error': 'Role not assigned to user'}, status=status.HTTP_403_FORBIDDEN)
         
-        # Update session with new role
+        # Update session with new role (for backward compatibility)
         request.session['current_role'] = role_id
+        print(f"🔄 DEBUG: Switched user {user.username} to role: {role_id}")
+        print(f"🔄 DEBUG: Session current_role set to: {request.session.get('current_role')}")
         
         # Get role data for response
         role_data = RoleManagementService.get_user_roles_data(user)
         current_role = next((r for r in role_data['roles'] if r['id'] == role_id), None)
         
+        # Generate new JWT token with role information
+        from rest_framework_simplejwt.tokens import RefreshToken
+        refresh = RefreshToken.for_user(user)
+        
+        # Add role information to the token
+        refresh['current_role'] = role_id
+        refresh['user_roles'] = [ur.role for ur in user.user_roles.filter(is_active=True)]
+        
         return Response({
             'message': f'Switched to {role_id} role',
             'current_role': role_id,
             'role_data': current_role,
-            'route': current_role['route'] if current_role else None
+            'route': current_role['route'] if current_role else None,
+            'access_token': str(refresh.access_token),
+            'refresh_token': str(refresh)
         })
     except Exception as e:
         return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -605,7 +637,7 @@ def get_pending_verification_requests(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def get_all_verification_requests(request):
     """Get all role verification requests with filtering"""
     try:
@@ -1508,7 +1540,7 @@ def approve_compliance_report(request, report_id):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def get_audit_summary(request):
     """Get system statistics for admin dashboard"""
     try:
@@ -1627,7 +1659,7 @@ def log_consent_activity(request):
 # Enhanced Registration Workflow Endpoints
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def register_healthcare_provider(request):
     """
     Register a healthcare provider (Doctor, Nurse, Health Worker)
@@ -1675,7 +1707,7 @@ def register_healthcare_provider(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def register_pharmacist(request):
     """
     Register a pharmacist
@@ -1756,7 +1788,7 @@ def register_patient(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def register_system_admin(request):
     """
     Register a system admin or regional health manager
@@ -1865,7 +1897,7 @@ def auto_register_patient_on_fayda_login(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def create_user(request):
     """Create a new user"""
     try:
@@ -1927,7 +1959,7 @@ def create_user(request):
 
 @api_view(['PUT'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def update_user(request, user_id):
     """Update an existing user"""
     try:
@@ -2023,7 +2055,7 @@ def update_user(request, user_id):
 
 @api_view(['DELETE'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def delete_user(request, user_id):
     """Delete a user"""
     try:
@@ -2076,7 +2108,7 @@ def delete_user(request, user_id):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def bulk_activate_users(request):
     """Bulk activate users"""
     try:
@@ -2124,7 +2156,7 @@ def bulk_activate_users(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def bulk_deactivate_users(request):
     """Bulk deactivate users"""
     try:
@@ -2172,7 +2204,7 @@ def bulk_deactivate_users(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def bulk_delete_users(request):
     """Bulk delete users"""
     try:
@@ -2229,7 +2261,7 @@ def bulk_delete_users(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def export_users(request):
     """Export users data"""
     try:
@@ -2247,7 +2279,7 @@ def export_users(request):
         
         # Apply filters
         if role:
-            queryset = queryset.filter(roles__name=role)
+            queryset = queryset.filter(user_roles__role=role)
         
         if status_filter:
             if status_filter == 'active':
@@ -2282,7 +2314,7 @@ def export_users(request):
         
         # Write data
         for user in queryset:
-            roles = ', '.join([role.name for role in user.roles.all()])
+            roles = ', '.join([role.role for role in user.user_roles.filter(is_active=True)])
             writer.writerow([
                 user.id,
                 user.first_name,
@@ -2323,7 +2355,7 @@ def export_users(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def export_audit_logs(request):
     """Export audit logs data"""
     try:
@@ -2411,7 +2443,7 @@ def export_audit_logs(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def export_verifications(request):
     """Export role verification requests data"""
     try:
@@ -2494,7 +2526,7 @@ def export_verifications(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def export_system_stats(request):
     """Export system statistics for reporting"""
     try:
@@ -3026,7 +3058,7 @@ def scan_qr_code(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-@require_role(['admin'])
+@require_role('admin')
 def create_offline_token(request):
     """Create offline access token for health worker"""
     try:
@@ -3165,6 +3197,66 @@ def sync_offline_changes(request):
         return Response({
             'success': True,
             'message': 'Offline changes synced successfully'
+        })
+        
+    except Exception as e:
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def assign_test_doctor_role(request):
+    """Assign doctor role to user for testing purposes"""
+    try:
+        user_id = request.data.get('user_id')
+        if not user_id:
+            return Response({
+                'success': False,
+                'error': 'User ID is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Get user
+        try:
+            user = User.objects.get(id=user_id)
+        except User.DoesNotExist:
+            return Response({
+                'success': False,
+                'error': 'User not found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Check if user already has doctor role
+        if user.has_role('doctor'):
+            return Response({
+                'success': True,
+                'message': 'User already has doctor role',
+                'data': {
+                    'user_id': user.id,
+                    'username': user.username,
+                    'roles': [role.role for role in user.get_roles()]
+                }
+            })
+        
+        # Create doctor role
+        from users.models import UserRole
+        doctor_role = UserRole.objects.create(
+            user=user,
+            role='doctor',
+            is_primary=True,
+            is_active=True,
+            is_verified=True,
+            assigned_reason='Test assignment for development'
+        )
+        
+        return Response({
+            'success': True,
+            'message': 'Doctor role assigned successfully',
+            'data': {
+                'user_id': user.id,
+                'username': user.username,
+                'roles': [role.role for role in user.get_roles()]
+            }
         })
         
     except Exception as e:

@@ -25,11 +25,33 @@ def require_role(role):
     def decorator(view_func):
         @wraps(view_func)
         def wrapper(request, *args, **kwargs):
+            print(f"🔍 DEBUG: Checking role '{role}' for user {request.user.username}")
+            
             if not request.user.is_authenticated:
                 return JsonResponse({'error': 'Authentication required'}, status=403)
             
+            # Check if user has the role assigned
             if not request.user.has_role(role):
+                print(f"❌ DEBUG: User {request.user.username} does not have role '{role}'")
                 return JsonResponse({'error': f'Role required: {role}'}, status=403)
+            
+            # Check if this is the currently active role in JWT token or session
+            current_role = None
+            
+            # Try to get role from JWT token first
+            if hasattr(request, 'auth') and request.auth:
+                current_role = request.auth.get('current_role')
+                print(f"🔍 DEBUG: User {request.user.username} - Required role: {role}, Current JWT role: {current_role}")
+            
+            # Fallback to session if JWT doesn't have role
+            if not current_role:
+                current_role = request.session.get('current_role')
+                print(f"🔍 DEBUG: User {request.user.username} - Required role: {role}, Current session role: {current_role}")
+            
+            if current_role != role:
+                print(f"❌ DEBUG: Role mismatch - Required: {role}, Current: {current_role}")
+                return JsonResponse({'error': f'Role required: {role}'}, status=403)
+            print(f"✅ DEBUG: Role check passed - User has {role} role active")
             
             return view_func(request, *args, **kwargs)
         return wrapper
@@ -43,8 +65,14 @@ def require_any_role(*roles):
             if not request.user.is_authenticated:
                 return JsonResponse({'error': 'Authentication required'}, status=403)
             
+            # Check if user has any of the roles assigned
             has_any_role = any(request.user.has_role(role) for role in roles)
             if not has_any_role:
+                return JsonResponse({'error': f'One of these roles required: {", ".join(roles)}'}, status=403)
+            
+            # Check if current session role is one of the required roles
+            current_role = request.session.get('current_role')
+            if current_role not in roles:
                 return JsonResponse({'error': f'One of these roles required: {", ".join(roles)}'}, status=403)
             
             return view_func(request, *args, **kwargs)
@@ -88,7 +116,23 @@ class HasRole(BasePermission):
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             return False
-        return request.user.has_role(self.role)
+        
+        # Check if user has the role assigned
+        if not request.user.has_role(self.role):
+            return False
+        
+        # Check if this is the currently active role in JWT token or session
+        current_role = None
+        
+        # Try to get role from JWT token first
+        if hasattr(request, 'auth') and request.auth:
+            current_role = request.auth.get('current_role')
+        
+        # Fallback to session if JWT doesn't have role
+        if not current_role:
+            current_role = request.session.get('current_role')
+        
+        return current_role == self.role
 
 class HasAnyRole(BasePermission):
     """DRF permission class to check for any of specified roles"""
@@ -99,7 +143,24 @@ class HasAnyRole(BasePermission):
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             return False
-        return any(request.user.has_role(role) for role in self.roles)
+        
+        # Check if user has any of the roles assigned
+        has_any_role = any(request.user.has_role(role) for role in self.roles)
+        if not has_any_role:
+            return False
+        
+        # Check if current session role is one of the required roles
+        current_role = None
+        
+        # Try to get role from JWT token first
+        if hasattr(request, 'auth') and request.auth:
+            current_role = request.auth.get('current_role')
+        
+        # Fallback to session if JWT doesn't have role
+        if not current_role:
+            current_role = request.session.get('current_role')
+        
+        return current_role in self.roles
 
 class CanAccessResource(BasePermission):
     """DRF permission class to check resource access"""
@@ -198,20 +259,31 @@ def audit_log(action, severity='low', resource_type=None, resource_id_param='id'
             # Execute the view function
             response = view_func(request, *args, **kwargs)
             
+            # Handle both function-based views and ViewSet methods
+            if hasattr(request, 'user') and request.user.is_authenticated:
+                # Function-based view
+                user = request.user
+                actual_request = request
+            elif hasattr(request, 'request') and hasattr(request.request, 'user') and request.request.user.is_authenticated:
+                # ViewSet method
+                user = request.request.user
+                actual_request = request.request
+            else:
+                return response
+            
             # Log the audit event
-            if request.user.is_authenticated:
-                resource_id = kwargs.get(resource_id_param) if resource_id_param else None
-                
-                AuditService.log_audit_event(
-                    user=request.user,
-                    action=action,
-                    severity=severity,
-                    resource_type=resource_type,
-                    resource_id=resource_id,
-                    description=description or f"{action} action performed",
-                    request=request,
-                    response=response,
-                )
+            resource_id = kwargs.get(resource_id_param) if resource_id_param else None
+            
+            AuditService.log_audit_event(
+                user=user,
+                action=action,
+                severity=severity,
+                resource_type=resource_type,
+                resource_id=resource_id,
+                description=description or f"{action} action performed",
+                request=actual_request,
+                response=response,
+            )
             
             return response
         return wrapper
@@ -225,20 +297,31 @@ def audit_data_access(data_type, access_type='view', patient_id_param=None, purp
             # Execute the view function
             response = view_func(request, *args, **kwargs)
             
+            # Handle both function-based views and ViewSet methods
+            if hasattr(request, 'user') and request.user.is_authenticated:
+                # Function-based view
+                user = request.user
+                actual_request = request
+            elif hasattr(request, 'request') and hasattr(request.request, 'user') and request.request.user.is_authenticated:
+                # ViewSet method
+                user = request.request.user
+                actual_request = request.request
+            else:
+                return response
+            
             # Log data access
-            if request.user.is_authenticated:
-                patient_id = kwargs.get(patient_id_param) if patient_id_param else None
-                
-                AuditService.log_data_access(
-                    user=request.user,
-                    access_type=access_type,
-                    data_type=data_type,
-                    patient_id=patient_id,
-                    resource_id=kwargs.get('id'),
-                    resource_summary=f"{request.method} {request.path}",
-                    purpose=purpose,
-                    request=request,
-                )
+            patient_id = kwargs.get(patient_id_param) if patient_id_param else None
+            
+            AuditService.log_data_access(
+                user=user,
+                access_type=access_type,
+                data_type=data_type,
+                patient_id=patient_id,
+                resource_id=kwargs.get('id'),
+                resource_summary=f"{actual_request.method} {actual_request.path}",
+                purpose=purpose,
+                request=actual_request,
+            )
             
             return response
         return wrapper
@@ -252,17 +335,28 @@ def audit_consent(consent_type, consent_action='granted'):
             # Execute the view function
             response = view_func(request, *args, **kwargs)
             
+            # Handle both function-based views and ViewSet methods
+            if hasattr(request, 'user') and request.user.is_authenticated:
+                # Function-based view
+                user = request.user
+                actual_request = request
+            elif hasattr(request, 'request') and hasattr(request.request, 'user') and request.request.user.is_authenticated:
+                # ViewSet method
+                user = request.request.user
+                actual_request = request.request
+            else:
+                return response
+            
             # Log consent event
-            if request.user.is_authenticated:
-                AuditService.log_consent(
-                    user=request.user,
-                    consent_type=consent_type,
-                    consent_action=consent_action,
-                    consent_id=kwargs.get('consent_id'),
-                    patient_id=kwargs.get('patient_id'),
-                    consent_text=request.data.get('consent_text', ''),
-                    request=request,
-                )
+            AuditService.log_consent(
+                user=user,
+                consent_type=consent_type,
+                consent_action=consent_action,
+                consent_id=kwargs.get('consent_id'),
+                patient_id=kwargs.get('patient_id'),
+                consent_text=actual_request.data.get('consent_text', ''),
+                request=actual_request,
+            )
             
             return response
         return wrapper
