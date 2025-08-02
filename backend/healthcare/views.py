@@ -1235,9 +1235,9 @@ class PatientViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role == User.Role.PATIENT:
+        if user.has_role('patient'):
             return Patient.objects.filter(user=user)
-        elif user.role in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
             return Patient.objects.all()
         return Patient.objects.none()
     
@@ -1300,9 +1300,9 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role == User.Role.PATIENT:
+        if user.has_role('patient'):
             return MedicalRecord.objects.filter(patient__user=user)
-        elif user.role in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
             return MedicalRecord.objects.all()
         return MedicalRecord.objects.none()
     
@@ -1348,9 +1348,9 @@ class HealthMetricViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role == User.Role.PATIENT:
+        if user.has_role('patient'):
             return HealthMetric.objects.filter(patient__user=user)
-        elif user.role in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
             return HealthMetric.objects.all()
         return HealthMetric.objects.none()
     
@@ -1402,9 +1402,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role == User.Role.PATIENT:
+        if user.has_role('patient'):
             return Appointment.objects.filter(patient__user=user)
-        elif user.role in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
             return Appointment.objects.all()
         return Appointment.objects.none()
     
@@ -1436,9 +1436,9 @@ class PrescriptionViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role == User.Role.PATIENT:
+        if user.has_role('patient'):
             return Prescription.objects.filter(patient__user=user)
-        elif user.role in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN, User.Role.PHARMACIST]:
+        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin') or user.has_role('pharmacist'):
             return Prescription.objects.all()
         return Prescription.objects.none()
     
@@ -1472,9 +1472,9 @@ class EmergencyContactViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role == User.Role.PATIENT:
+        if user.has_role('patient'):
             return EmergencyContact.objects.filter(patient__user=user)
-        elif user.role in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
             return EmergencyContact.objects.all()
         return EmergencyContact.objects.none()
 
@@ -1485,9 +1485,9 @@ class EmergencyPlanViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role == User.Role.PATIENT:
+        if user.has_role('patient'):
             return EmergencyPlan.objects.filter(patient__user=user)
-        elif user.role in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
             return EmergencyPlan.objects.all()
         return EmergencyPlan.objects.none()
 
@@ -1498,9 +1498,9 @@ class SymptomLogViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role == User.Role.PATIENT:
+        if user.has_role('patient'):
             return SymptomLog.objects.filter(patient__user=user)
-        elif user.role in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
             return SymptomLog.objects.all()
         return SymptomLog.objects.none()
 
@@ -1518,7 +1518,7 @@ def analyze_symptoms(request):
         analysis_result = ai_service.analyze_symptoms(symptoms_data)
         
         # Log the symptom analysis
-        if request.user.role == User.Role.PATIENT:
+        if request.user.has_role('patient'):
             patient = Patient.objects.get(user=request.user)
             SymptomLog.objects.create(
                 patient=patient,
@@ -1539,7 +1539,7 @@ def get_health_recommendations(request):
     """Get personalized health recommendations"""
     user = request.user
     
-    if user.role != User.Role.PATIENT:
+    if not user.has_role('patient'):
         return Response({'error': 'Only patients can access health recommendations'}, status=403)
     
     try:
@@ -1575,7 +1575,7 @@ def emergency_access(request, patient_id):
         
         # Check if user has emergency access permission
         user = request.user
-        if user.role not in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+        if not user.has_role('doctor') and not user.has_role('nurse') and not user.has_role('admin'):
             return Response({'error': 'Unauthorized'}, status=403)
         
         # Get emergency plan
@@ -1695,7 +1695,7 @@ def provider_patient_search(request):
     """Search patients for providers"""
     user = request.user
     
-    if user.role not in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+    if not user.has_role('doctor') and not user.has_role('nurse') and not user.has_role('admin'):
         return Response({'error': 'Unauthorized'}, status=403)
     
     query = request.query_params.get('q', '')
@@ -1736,7 +1736,7 @@ def provider_recent_patients(request):
     """Get recent patients for provider"""
     user = request.user
     
-    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+    if not user.has_role('doctor') and not user.has_role('nurse'):
         return Response({'error': 'Unauthorized'}, status=403)
     
     # Get recent patients (last 30 days)
@@ -1769,7 +1769,7 @@ def provider_today_schedule(request):
     """Get today's schedule for provider"""
     user = request.user
     
-    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+    if not user.has_role('doctor') and not user.has_role('nurse'):
         return Response({'error': 'Unauthorized'}, status=403)
     
     today = timezone.now().date()
@@ -1797,7 +1797,7 @@ def create_lab_result(request):
     """Create new lab result"""
     user = request.user
     
-    if user.role not in [User.Role.DOCTOR, User.Role.NURSE, User.Role.ADMIN]:
+    if not user.has_role('doctor') and not user.has_role('nurse') and not user.has_role('admin'):
         return Response({'error': 'Unauthorized'}, status=403)
     
     # Create lab result as medical record
@@ -1844,7 +1844,7 @@ def pending_lab_results(request):
     """Get pending lab results for provider"""
     user = request.user
     
-    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+    if not user.has_role('doctor') and not user.has_role('nurse'):
         return Response({'error': 'Unauthorized'}, status=403)
     
     # Get lab results that need review (mock implementation)
@@ -1864,7 +1864,7 @@ def create_visit_record(request):
     """Create new visit record"""
     user = request.user
     
-    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+    if not user.has_role('doctor') and not user.has_role('nurse'):
         return Response({'error': 'Unauthorized'}, status=403)
     
     patient_id = request.data.get('patient_id')
@@ -1953,7 +1953,7 @@ def provider_visit_records(request):
     """Get visit records for provider"""
     user = request.user
     
-    if user.role not in [User.Role.DOCTOR, User.Role.NURSE]:
+    if not user.has_role('doctor') and not user.has_role('nurse'):
         return Response({'error': 'Unauthorized'}, status=403)
     
     visit_records = MedicalRecord.objects.filter(
