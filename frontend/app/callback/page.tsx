@@ -44,9 +44,37 @@ export default function CallbackPage() {
 
       setStatus('success')
 
-      // Redirect to role selection after a short delay
-      setTimeout(() => {
-        router.push('/auth/role-selection')
+      // Check if user needs to set up PIN before redirecting
+      setTimeout(async () => {
+        try {
+          const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
+          const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
+            headers: {
+              'Authorization': `Bearer ${result.access_token}`,
+              'Content-Type': 'application/json',
+            },
+          })
+          
+          if (pinCheckResponse.ok) {
+            const pinData = await pinCheckResponse.json()
+            console.log('PIN check after Fayda login:', pinData) // Debug log
+            
+            // If user doesn't have a PIN set, redirect to PIN setup
+            if (pinData.success && pinData.data && !pinData.data.pin_set) {
+              console.log('No PIN set after Fayda login, redirecting to PIN setup') // Debug log
+              router.push('/auth/pin-setup')
+            } else {
+              router.push('/auth/role-selection')
+            }
+          } else {
+            // If PIN check fails, go to role selection (it will handle PIN check there)
+            router.push('/auth/role-selection')
+          }
+        } catch (error) {
+          console.error('Error checking PIN after Fayda login:', error)
+          // If error, go to role selection (it will handle PIN check there)
+          router.push('/auth/role-selection')
+        }
       }, 2000)
 
     } catch (err) {

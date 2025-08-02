@@ -4,7 +4,7 @@ from django.utils import timezone
 from datetime import date, time
 from .models import (
     Patient, MedicalRecord, HealthMetric, Appointment, Prescription,
-    EmergencyContact, EmergencyPlan, SymptomLog, AuditLog
+    EmergencyContact, EmergencyPlan, SymptomLog
 )
 
 User = get_user_model()
@@ -168,21 +168,7 @@ class HealthcareModelsTest(TestCase):
         self.assertEqual(symptom_log.symptoms, ['Headache', 'Fatigue'])
         self.assertEqual(symptom_log.severity, 2)
     
-    def test_audit_log_creation(self):
-        """Test audit log model creation"""
-        audit_log = AuditLog.objects.create(
-            user=self.user,
-            action='view',
-            resource_type='patient',
-            resource_id=str(self.patient.id),
-            description='Viewed patient profile',
-            ip_address='127.0.0.1',
-            user_agent='Test Browser'
-        )
-        
-        self.assertEqual(audit_log.user, self.user)
-        self.assertEqual(audit_log.action, 'view')
-        self.assertEqual(audit_log.resource_type, 'patient')
+    # Audit log tests moved to users app to avoid conflicts
 
 class HealthcareAPITest(TestCase):
     """Test healthcare API endpoints"""

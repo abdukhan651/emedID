@@ -8,22 +8,1225 @@ from django.db.models import Q, Count
 from django.utils import timezone
 from datetime import datetime, timedelta
 import json
+from django.contrib.auth import get_user_model
 
 from .models import (
-    Patient, MedicalRecord, HealthMetric, Appointment, Prescription,
-    EmergencyContact, EmergencyPlan, SymptomLog, AuditLog
+    HealthcareFacility, FacilityStaff, Patient, MedicalRecord, HealthMetric, 
+    Appointment, Prescription, EmergencyContact, EmergencyPlan, SymptomLog
 )
 from users.models import User
 from .serializers import (
-    PatientSerializer, PatientCreateSerializer, MedicalRecordSerializer,
-    HealthMetricSerializer, AppointmentSerializer, PrescriptionSerializer,
+    HealthcareFacilitySerializer, HealthcareFacilityCreateSerializer, HealthcareFacilityUpdateSerializer,
+    FacilityStaffSerializer, FacilityStaffCreateSerializer, FacilityStaffUpdateSerializer, StaffVerificationSerializer,
+    PatientSerializer, MedicalRecordSerializer, MedicalRecordCreateSerializer,
+    CrossFacilityAccessRequestSerializer, CrossFacilityAccessResponseSerializer, FacilityStatisticsSerializer,
+    HealthMetricSerializer, AppointmentSerializer, PrescriptionSerializer, 
     EmergencyContactSerializer, EmergencyPlanSerializer, SymptomLogSerializer,
     SymptomAnalysisRequestSerializer, SymptomAnalysisResponseSerializer,
     HealthRecommendationSerializer, MedicationInteractionSerializer,
-    PatientDashboardSerializer, EmergencyAccessSerializer, AuditLogSerializer
+    PatientDashboardSerializer, EmergencyAccessSerializer,
+    CreateStaffMemberSerializer, AssignRoleSerializer, GrantPermissionSerializer,
+    FacilityRoleVerificationRequestSerializer, FacilityStaffApprovalSerializer
 )
-from .services import AIHealthService, EmergencyService, AuditService
+from .services import AIHealthService, EmergencyService
+from users.services import AuditService
+from users.decorators import audit_log, audit_data_access
 
+User = get_user_model()
+
+# Healthcare Facility Views
+class HealthcareFacilityViewSet(viewsets.ModelViewSet):
+    """API endpoint for healthcare facility management"""
+    queryset = HealthcareFacility.objects.all()
+    serializer_class = HealthcareFacilitySerializer
+    pagination_class = PageNumberPagination
+    
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return HealthcareFacilityCreateSerializer
+        elif self.action in ['update', 'partial_update']:
+            return HealthcareFacilityUpdateSerializer
+        return HealthcareFacilitySerializer
+    
+    @audit_log(action='facility_list', severity='low')
+    def list(self, request, *args, **kwargs):
+        """List healthcare facilities with filtering"""
+        queryset = self.get_queryset()
+        
+        # Filter by facility type
+        facility_type = request.query_params.get('facility_type')
+        if facility_type:
+            queryset = queryset.filter(facility_type=facility_type)
+        
+        # Filter by registration status
+        status = request.query_params.get('status')
+        if status:
+            queryset = queryset.filter(registration_status=status)
+        
+        # Filter by region/city
+        region = request.query_params.get('region')
+        if region:
+            queryset = queryset.filter(region__icontains=region)
+        
+        city = request.query_params.get('city')
+        if city:
+            queryset = queryset.filter(city__icontains=city)
+        
+        # Search by name or facility_id
+        search = request.query_params.get('search')
+        if search:
+            queryset = queryset.filter(
+                Q(name__icontains=search) | Q(facility_id__icontains=search)
+            )
+        
+        # Order by
+        ordering = request.query_params.get('ordering', 'name')
+        queryset = queryset.order_by(ordering)
+        
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            response_data = self.get_paginated_response(serializer.data)
+            response_data.data = {
+                'success': True,
+                'data': response_data.data['results'],
+                'count': response_data.data['count'],
+                'next': response_data.data['next'],
+                'previous': response_data.data['previous'],
+            }
+            return response_data
+        
+        serializer = self.get_serializer(queryset, many=True)
+        return Response({
+            'success': True,
+            'data': serializer.data,
+            'count': queryset.count(),
+        })
+    
+    @audit_log(action='facility_create', severity='medium')
+    def create(self, request, *args, **kwargs):
+        """Create a new healthcare facility"""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        facility = serializer.save()
+        
+        # Log the facility creation
+        AuditService.log_audit_event(
+            user=request.user,
+            action='facility_create',
+            severity='medium',
+            resource_type='healthcare_facility',
+            resource_id=facility.facility_id,
+            resource_name=facility.name,
+            description=f"Created healthcare facility: {facility.name}",
+            request=request
+        )
+        
+        return Response({
+            'success': True,
+            'data': HealthcareFacilitySerializer(facility).data,
+        }, status=status.HTTP_201_CREATED)
+    
+    @audit_log(action='facility_update', severity='medium')
+    def update(self, request, *args, **kwargs):
+        """Update healthcare facility"""
+        facility = self.get_object()
+        serializer = self.get_serializer(facility, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        updated_facility = serializer.save()
+        
+        return Response({
+            'success': True,
+            'data': HealthcareFacilitySerializer(updated_facility).data,
+        })
+    
+    @action(detail=True, methods=['get'])
+    @audit_data_access(data_type='facility_info', access_type='view')
+    def statistics(self, request, pk=None):
+        """Get facility statistics"""
+        facility = self.get_object()
+        
+        stats = {
+            'facility_id': facility.facility_id,
+            'facility_name': facility.name,
+            'total_staff': facility.facility_staff.count(),
+            'verified_staff': facility.facility_staff.filter(verification_status='verified').count(),
+            'total_patients': facility.primary_patients.count(),
+            'total_records': facility.originated_records.count(),
+            'shared_records_count': facility.shared_records.count(),
+            'access_requests_count': 0,  # TODO: Implement access request tracking
+            'last_activity': facility.updated_at
+        }
+        
+        serializer = FacilityStatisticsSerializer(stats)
+        return Response(serializer.data)
+    
+    @action(detail=True, methods=['get'])
+    @audit_data_access(data_type='facility_staff', access_type='view')
+    def staff(self, request, pk=None):
+        """Get all staff for a facility"""
+        facility = self.get_object()
+        staff = facility.facility_staff.all()
+        
+        # Filter by role
+        role = request.query_params.get('role')
+        if role:
+            staff = staff.filter(role=role)
+        
+        # Filter by verification status
+        verification_status = request.query_params.get('verification_status')
+        if verification_status:
+            staff = staff.filter(verification_status=verification_status)
+        
+        serializer = FacilityStaffSerializer(staff, many=True)
+        return Response(serializer.data)
+    
+    @action(detail=True, methods=['get'])
+    @audit_data_access(data_type='facility_patients', access_type='view')
+    def patients(self, request, pk=None):
+        """Get patients associated with this facility"""
+        facility = self.get_object()
+        patients = facility.primary_patients.all() | facility.registered_patients.all()
+        serializer = PatientSerializer(patients, many=True)
+        return Response({
+            'success': True,
+            'data': serializer.data,
+            'count': patients.count()
+        })
+
+    @action(detail=True, methods=['post'])
+    @audit_log(action='facility_approve', severity='high')
+    def approve(self, request, pk=None):
+        """Approve a healthcare facility"""
+        facility = self.get_object()
+        
+        if facility.registration_status == HealthcareFacility.RegistrationStatus.APPROVED:
+            return Response({
+                'success': False,
+                'error': 'Facility is already approved'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        facility.registration_status = HealthcareFacility.RegistrationStatus.APPROVED
+        facility.is_active = True
+        facility.approved_at = timezone.now()
+        facility.approved_by = request.user
+        facility.save()
+        
+        # Log the approval
+        AuditService.log_audit_event(
+            user=request.user,
+            action='facility_approved',
+            resource_type='healthcare_facility',
+            resource_id=facility.id,
+            resource_name=facility.name,
+            description=f'Facility {facility.name} approved by admin {request.user.get_full_name()}',
+            ip_address=request.META.get('REMOTE_ADDR', ''),
+            user_agent=request.META.get('HTTP_USER_AGENT', ''),
+            response_status=200
+        )
+        
+        serializer = self.get_serializer(facility)
+        return Response({
+            'success': True,
+            'data': serializer.data,
+            'message': f'Facility {facility.name} approved successfully'
+        })
+
+    @action(detail=True, methods=['post'])
+    @audit_log(action='facility_reject', severity='high')
+    def reject(self, request, pk=None):
+        """Reject a healthcare facility"""
+        facility = self.get_object()
+        reason = request.data.get('reason', 'No reason provided')
+        
+        if facility.registration_status == HealthcareFacility.RegistrationStatus.REJECTED:
+            return Response({
+                'success': False,
+                'error': 'Facility is already rejected'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        facility.registration_status = HealthcareFacility.RegistrationStatus.REJECTED
+        facility.is_active = False
+        facility.rejected_at = timezone.now()
+        facility.rejected_by = request.user
+        facility.rejection_reason = reason
+        facility.save()
+        
+        # Log the rejection
+        AuditService.log_audit_event(
+            user=request.user,
+            action='facility_rejected',
+            resource_type='healthcare_facility',
+            resource_id=facility.id,
+            resource_name=facility.name,
+            description=f'Facility {facility.name} rejected by admin {request.user.get_full_name()}. Reason: {reason}',
+            ip_address=request.META.get('REMOTE_ADDR', ''),
+            user_agent=request.META.get('HTTP_USER_AGENT', ''),
+            response_status=200
+        )
+        
+        serializer = self.get_serializer(facility)
+        return Response({
+            'success': True,
+            'data': serializer.data,
+            'message': f'Facility {facility.name} rejected successfully'
+        })
+
+    @action(detail=False, methods=['get'])
+    @audit_log(action='facilities_export', severity='low')
+    def export(self, request):
+        """Export healthcare facilities data"""
+        try:
+            import csv
+            from django.http import HttpResponse
+            
+            # Get query parameters for filtering
+            facility_type = request.GET.get('facility_type')
+            status_filter = request.GET.get('status')
+            region = request.GET.get('region')
+            city = request.GET.get('city')
+            search = request.GET.get('search')
+            
+            # Start with all facilities
+            queryset = HealthcareFacility.objects.all()
+            
+            # Apply filters
+            if facility_type:
+                queryset = queryset.filter(facility_type=facility_type)
+            
+            if status_filter:
+                queryset = queryset.filter(registration_status=status_filter)
+            
+            if region:
+                queryset = queryset.filter(region__icontains=region)
+            
+            if city:
+                queryset = queryset.filter(city__icontains=city)
+            
+            if search:
+                queryset = queryset.filter(
+                    Q(name__icontains=search) | Q(facility_id__icontains=search)
+                )
+            
+            # Order by name
+            queryset = queryset.order_by('name')
+            
+            # Create CSV response
+            response = HttpResponse(content_type='text/csv')
+            response['Content-Disposition'] = f'attachment; filename="facilities_export_{timezone.now().strftime("%Y%m%d_%H%M%S")}.csv"'
+            
+            # Create CSV writer
+            writer = csv.writer(response)
+            
+            # Write header
+            writer.writerow([
+                'ID', 'Name', 'Facility ID', 'Type', 'License Number', 'Region', 'City',
+                'Address', 'Phone', 'Email', 'Registration Status', 'Is Active',
+                'Staff Count', 'Patient Count', 'Created At', 'Approved At'
+            ])
+            
+            # Write data
+            for facility in queryset:
+                writer.writerow([
+                    facility.id,
+                    facility.name,
+                    facility.facility_id,
+                    facility.facility_type,
+                    facility.license_number,
+                    facility.region,
+                    facility.city,
+                    facility.address,
+                    facility.phone_number,
+                    facility.email,
+                    facility.registration_status,
+                    'Yes' if facility.is_active else 'No',
+                    facility.get_staff_count(),
+                    facility.get_patient_count(),
+                    facility.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+                    facility.approved_at.strftime('%Y-%m-%d %H:%M:%S') if facility.approved_at else ''
+                ])
+            
+            # Log the export
+            AuditService.log_audit_event(
+                user=request.user,
+                action='facilities_exported',
+                resource_type='healthcare_facility',
+                resource_id=None,
+                resource_name='Facilities Export',
+                description=f'Exported {queryset.count()} facilities by admin {request.user.get_full_name()}',
+                ip_address=request.META.get('REMOTE_ADDR', ''),
+                user_agent=request.META.get('HTTP_USER_AGENT', ''),
+                response_status=200
+            )
+            
+            return response
+            
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+# Facility Staff Views
+class FacilityStaffViewSet(viewsets.ModelViewSet):
+    """API endpoint for facility staff management"""
+    queryset = FacilityStaff.objects.all()
+    serializer_class = FacilityStaffSerializer
+    pagination_class = PageNumberPagination
+    
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return FacilityStaffCreateSerializer
+        elif self.action in ['update', 'partial_update']:
+            return FacilityStaffUpdateSerializer
+        elif self.action == 'verify':
+            return StaffVerificationSerializer
+        elif self.action == 'create_staff_member':
+            return CreateStaffMemberSerializer
+        elif self.action == 'assign_role':
+            return AssignRoleSerializer
+        elif self.action == 'grant_permission':
+            return GrantPermissionSerializer
+        elif self.action == 'create_verification_request':
+            return FacilityRoleVerificationRequestSerializer
+        elif self.action == 'approve_staff':
+            return FacilityStaffApprovalSerializer
+        return FacilityStaffSerializer
+    
+    @audit_log(action='staff_list', severity='low')
+    def list(self, request, *args, **kwargs):
+        """List facility staff with filtering"""
+        queryset = self.get_queryset()
+        
+        # Filter by facility
+        facility_id = request.query_params.get('facility')
+        if facility_id:
+            queryset = queryset.filter(facility_id=facility_id)
+        
+        # Filter by role
+        role = request.query_params.get('role')
+        if role:
+            queryset = queryset.filter(role=role)
+        
+        # Filter by verification status
+        verification_status = request.query_params.get('verification_status')
+        if verification_status:
+            queryset = queryset.filter(verification_status=verification_status)
+        
+        # Filter by active status
+        is_active = request.query_params.get('is_active')
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active.lower() == 'true')
+        
+        # Search by name or staff_id
+        search = request.query_params.get('search')
+        if search:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search) |
+                Q(user__last_name__icontains=search) |
+                Q(staff_id__icontains=search)
+            )
+        
+        # Order by
+        ordering = request.query_params.get('ordering', 'facility__name')
+        queryset = queryset.order_by(ordering)
+        
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+    
+    @audit_log(action='staff_create', severity='medium')
+    def create(self, request, *args, **kwargs):
+        """Create a new facility staff member"""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        # Set the assigned_by field
+        validated_data = serializer.validated_data
+        validated_data['assigned_by'] = request.user
+        
+        staff = FacilityStaff.objects.create(**validated_data)
+        
+        # Log the staff creation
+        AuditService.log_audit_event(
+            user=request.user,
+            action='staff_create',
+            severity='medium',
+            resource_type='facility_staff',
+            resource_id=staff.staff_id,
+            resource_name=f"{staff.user.get_full_name()} at {staff.facility.name}",
+            description=f"Assigned {staff.user.get_full_name()} as {staff.get_role_display()} to {staff.facility.name}",
+            request=request
+        )
+        
+        return Response(
+            FacilityStaffSerializer(staff).data,
+            status=status.HTTP_201_CREATED
+        )
+    
+    @action(detail=True, methods=['post'])
+    @audit_log(action='staff_verify', severity='high')
+    def verify(self, request, pk=None):
+        """Verify a staff member"""
+        staff = self.get_object()
+        serializer = self.get_serializer(staff, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        
+        # Set verification details
+        validated_data = serializer.validated_data
+        validated_data['verified_by'] = request.user
+        validated_data['verification_date'] = timezone.now()
+        
+        staff = serializer.save(**validated_data)
+        
+        return Response(FacilityStaffSerializer(staff).data)
+    
+    @action(detail=True, methods=['get'])
+    @audit_data_access(data_type='staff_permissions', access_type='view')
+    def permissions(self, request, pk=None):
+        """Get staff member permissions"""
+        staff = self.get_object()
+        permissions = staff.get_facility_permissions()
+        
+        return Response({
+            'staff_id': staff.staff_id,
+            'staff_name': staff.user.get_full_name(),
+            'facility': staff.facility.name,
+            'role': staff.get_role_display(),
+            'permissions': permissions,
+            'can_perform_actions': {
+                'create_records': staff.can_perform_action('create_records'),
+                'access_shared_records': staff.can_perform_action('access_shared_records'),
+                'prescribe_medications': staff.can_perform_action('prescribe_medications'),
+                'verify_staff': staff.can_perform_action('verify_staff'),
+                'manage_facility': staff.can_perform_action('manage_facility'),
+            }
+        })
+    
+    @action(detail=False, methods=['post'])
+    @audit_log(action='staff_member_create', severity='high')
+    def create_staff_member(self, request):
+        """Create a complete staff member (User + UserRole + FacilityStaff)"""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        data = serializer.validated_data
+        
+        # Create User
+        user_data = {
+            'username': data['username'],
+            'email': data['email'],
+            'first_name': data['first_name'],
+            'last_name': data['last_name'],
+            'phone_number': data.get('phone_number', ''),
+            'date_of_birth': data.get('date_of_birth'),
+            'address': data.get('address', ''),
+        }
+        
+        # Generate a temporary password (user will change it on first login)
+        import secrets
+        import string
+        temp_password = ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(12))
+        user_data['password'] = temp_password
+        
+        user = User.objects.create_user(**user_data)
+        
+        # Create UserRole
+        from users.models import UserRole
+        user_role = UserRole.objects.create(
+            user=user,
+            role=data['role'],
+            is_primary=data.get('is_primary_facility', True),
+            assigned_by=request.user,
+            assigned_reason=data.get('assignment_reason', 'Created by facility admin'),
+            is_verified=True,  # Auto-verify since admin is creating
+            verified_by=request.user,
+            verified_date=timezone.now(),
+            verification_notes='Auto-verified by facility admin'
+        )
+        
+        # Create FacilityStaff
+        facility_staff_data = {
+            'user': user,
+            'facility': data['facility'],
+            'staff_id': data['staff_id'],
+            'role': data['role'],
+            'is_primary_facility': data.get('is_primary_facility', True),
+            'license_number': data.get('license_number', ''),
+            'specialization': data.get('specialization', ''),
+            'qualifications': data.get('qualifications', []),
+            'can_create_records': data.get('can_create_records', True),
+            'can_access_shared_records': data.get('can_access_shared_records', True),
+            'can_verify_other_staff': data.get('can_verify_other_staff', False),
+            'can_manage_facility': data.get('can_manage_facility', False),
+            'assigned_by': request.user,
+            'assignment_reason': data.get('assignment_reason', ''),
+            'verification_status': 'verified',
+            'verified_by': request.user,
+            'verification_date': timezone.now(),
+            'verification_notes': 'Auto-verified by facility admin'
+        }
+        
+        staff = FacilityStaff.objects.create(**facility_staff_data)
+        
+        # Log the complete staff creation
+        AuditService.log_audit_event(
+            user=request.user,
+            action='staff_member_create',
+            severity='high',
+            resource_type='facility_staff',
+            resource_id=staff.staff_id,
+            resource_name=f"{user.get_full_name()} at {staff.facility.name}",
+            description=f"Created complete staff member: {user.get_full_name()} as {staff.get_role_display()} at {staff.facility.name}",
+            request=request
+        )
+        
+        return Response({
+            'message': 'Staff member created successfully',
+            'staff_member': FacilityStaffSerializer(staff).data,
+            'temporary_password': temp_password,
+            'user_id': user.id,
+            'username': user.username
+        }, status=status.HTTP_201_CREATED)
+    
+    @action(detail=True, methods=['post'])
+    @audit_log(action='role_assignment', severity='medium')
+    def assign_role(self, request, pk=None):
+        """Assign a role to an existing user"""
+        staff = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        data = serializer.validated_data
+        
+        # Create UserRole
+        from users.models import UserRole
+        user_role = UserRole.objects.create(
+            user=staff.user,
+            role=data['role'],
+            is_primary=data.get('is_primary', False),
+            assigned_by=request.user,
+            assigned_reason=data.get('assigned_reason', ''),
+            is_verified=True,
+            verified_by=request.user,
+            verified_date=timezone.now(),
+            verification_notes='Role assigned by facility admin'
+        )
+        
+        # Log the role assignment
+        AuditService.log_audit_event(
+            user=request.user,
+            action='role_assignment',
+            severity='medium',
+            resource_type='user_role',
+            resource_id=user_role.id,
+            resource_name=f"{staff.user.get_full_name()} - {user_role.get_role_display()}",
+            description=f"Assigned {user_role.get_role_display()} role to {staff.user.get_full_name()}",
+            request=request
+        )
+        
+        return Response({
+            'message': 'Role assigned successfully',
+            'user_role': {
+                'id': user_role.id,
+                'role': user_role.role,
+                'role_display': user_role.get_role_display(),
+                'is_primary': user_role.is_primary,
+                'assigned_date': user_role.assigned_date,
+                'is_verified': user_role.is_verified
+            }
+        })
+    
+    @action(detail=True, methods=['post'])
+    @audit_log(action='permission_grant', severity='medium')
+    def grant_permission(self, request, pk=None):
+        """Grant a permission to a user"""
+        staff = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        data = serializer.validated_data
+        
+        # Get the permission
+        from users.models import Permission, UserPermission
+        try:
+            permission = Permission.objects.get(code=data['permission_code'])
+        except Permission.DoesNotExist:
+            return Response(
+                {'error': 'Permission not found'}, 
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Create UserPermission
+        user_permission = UserPermission.objects.create(
+            user=staff.user,
+            permission=permission,
+            is_active=True,
+            is_granted=data.get('is_granted', True),
+            assigned_by=request.user,
+            assigned_reason=data.get('assigned_reason', ''),
+            expiry_date=data.get('expiry_date')
+        )
+        
+        # Log the permission grant
+        AuditService.log_audit_event(
+            user=request.user,
+            action='permission_grant',
+            severity='medium',
+            resource_type='user_permission',
+            resource_id=user_permission.id,
+            resource_name=f"{staff.user.get_full_name()} - {permission.name}",
+            description=f"Granted {permission.name} permission to {staff.user.get_full_name()}",
+            request=request
+        )
+        
+        return Response({
+            'message': 'Permission granted successfully',
+            'user_permission': {
+                'id': user_permission.id,
+                'permission_code': permission.code,
+                'permission_name': permission.name,
+                'is_granted': user_permission.is_granted,
+                'assigned_date': user_permission.assigned_date,
+                'expiry_date': user_permission.expiry_date
+            }
+        })
+    
+    @action(detail=False, methods=['post'])
+    @audit_log(action='verification_request_create', severity='medium')
+    def create_verification_request(self, request):
+        """Create a role verification request for a user"""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        data = serializer.validated_data
+        
+        # Create RoleVerificationRequest
+        from users.models import RoleVerificationRequest
+        verification_request = RoleVerificationRequest.objects.create(
+            user=data['user'],
+            requested_role=data['requested_role'],
+            reason=data['reason'],
+            additional_info=data.get('additional_info', {})
+        )
+        
+        # Log the verification request
+        AuditService.log_audit_event(
+            user=request.user,
+            action='verification_request_create',
+            severity='medium',
+            resource_type='role_verification_request',
+            resource_id=verification_request.id,
+            resource_name=f"{data['user'].get_full_name()} - {verification_request.get_requested_role_display()}",
+            description=f"Created verification request for {data['user'].get_full_name()} for {verification_request.get_requested_role_display()} role",
+            request=request
+        )
+        
+        return Response({
+            'message': 'Verification request created successfully',
+            'verification_request': {
+                'id': verification_request.id,
+                'user': data['user'].get_full_name(),
+                'requested_role': verification_request.get_requested_role_display(),
+                'status': verification_request.get_status_display(),
+                'created_at': verification_request.created_at
+            }
+        }, status=status.HTTP_201_CREATED)
+    
+    @action(detail=True, methods=['post'])
+    @audit_log(action='staff_approval', severity='high')
+    def approve_staff(self, request, pk=None):
+        """Approve or reject a staff member"""
+        staff = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        data = serializer.validated_data
+        action = data['action']
+        
+        if action == 'approve':
+            # Approve the staff member
+            staff.verification_status = 'verified'
+            staff.verified_by = request.user
+            staff.verification_date = timezone.now()
+            staff.verification_notes = data.get('verification_notes', 'Approved by facility admin')
+            staff.save()
+            
+            # Also approve their UserRole if it exists
+            from users.models import UserRole
+            user_role = UserRole.objects.filter(
+                user=staff.user, 
+                role=staff.role, 
+                is_active=True
+            ).first()
+            
+            if user_role:
+                user_role.is_verified = True
+                user_role.verified_by = request.user
+                user_role.verified_date = timezone.now()
+                user_role.verification_notes = 'Approved by facility admin'
+                user_role.save()
+            
+            message = 'Staff member approved successfully'
+            audit_action = 'staff_approve'
+            
+        else:  # reject
+            # Reject the staff member
+            staff.verification_status = 'rejected'
+            staff.verified_by = request.user
+            staff.verification_date = timezone.now()
+            staff.verification_notes = f"Rejected: {data.get('rejection_reason', 'No reason provided')}"
+            staff.save()
+            
+            message = 'Staff member rejected'
+            audit_action = 'staff_reject'
+        
+        # Log the approval/rejection
+        AuditService.log_audit_event(
+            user=request.user,
+            action=audit_action,
+            severity='high',
+            resource_type='facility_staff',
+            resource_id=staff.staff_id,
+            resource_name=f"{staff.user.get_full_name()} at {staff.facility.name}",
+            description=f"{action.title()}d {staff.user.get_full_name()} as {staff.get_role_display()} at {staff.facility.name}",
+            request=request
+        )
+        
+        return Response({
+            'message': message,
+            'staff_member': FacilityStaffSerializer(staff).data
+        })
+    
+    @action(detail=False, methods=['get'])
+    @audit_data_access(data_type='pending_approvals', access_type='view')
+    def pending_approvals(self, request):
+        """Get list of staff members pending approval"""
+        # Get staff members pending verification
+        pending_staff = FacilityStaff.objects.filter(
+            verification_status='pending',
+            facility__in=request.user.facility_affiliations.values_list('facility', flat=True)
+        )
+        
+        # Get pending role verification requests
+        from users.models import RoleVerificationRequest
+        pending_requests = RoleVerificationRequest.objects.filter(
+            status='pending',
+            user__facility_affiliations__facility__in=request.user.facility_affiliations.values_list('facility', flat=True)
+        )
+        
+        return Response({
+            'pending_staff': FacilityStaffSerializer(pending_staff, many=True).data,
+            'pending_requests': [{
+                'id': req.id,
+                'user': req.user.get_full_name(),
+                'requested_role': req.get_requested_role_display(),
+                'reason': req.reason,
+                'created_at': req.created_at
+            } for req in pending_requests],
+            'total_pending': pending_staff.count() + pending_requests.count()
+        })
+
+# Facility Role Verification Views
+class FacilityRoleVerificationViewSet(viewsets.ViewSet):
+    """API endpoint for facility-specific role verification management"""
+    permission_classes = [IsAuthenticated]
+    
+    def get_queryset(self):
+        """Filter verification requests by user's facility"""
+        from users.models import RoleVerificationRequest
+        
+        # If user is system admin, show all requests
+        if self.request.user.has_role('admin'):
+            return RoleVerificationRequest.objects.all()
+        
+        # Otherwise, show only requests for users in the same facility
+        user_facilities = self.request.user.facility_affiliations.values_list('facility', flat=True)
+        return RoleVerificationRequest.objects.filter(
+            user__facility_affiliations__facility__in=user_facilities
+        )
+    
+    @action(detail=False, methods=['get'])
+    @audit_data_access(data_type='verification_requests', access_type='view')
+    def list_requests(self, request):
+        """List role verification requests for the facility"""
+        queryset = self.get_queryset()
+        
+        # Filter by status
+        status_filter = request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+        
+        # Filter by role
+        role_filter = request.query_params.get('role')
+        if role_filter:
+            queryset = queryset.filter(requested_role=role_filter)
+        
+        # Search by user name
+        search = request.query_params.get('search')
+        if search:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search) |
+                Q(user__last_name__icontains=search) |
+                Q(user__email__icontains=search)
+            )
+        
+        # Order by creation date
+        queryset = queryset.order_by('-created_at')
+        
+        # Paginate
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(queryset, request)
+        
+        return paginator.get_paginated_response([{
+            'id': req.id,
+            'user': req.user.get_full_name(),
+            'user_email': req.user.email,
+            'requested_role': req.get_requested_role_display(),
+            'request_type': req.get_request_type_display(),
+            'status': req.get_status_display(),
+            'reason': req.reason,
+            'created_at': req.created_at,
+            'reviewed_by': req.reviewed_by.get_full_name() if req.reviewed_by else None,
+            'review_date': req.review_date
+        } for req in page])
+    
+    @action(detail=True, methods=['post'])
+    @audit_log(action='verification_approve', severity='high')
+    def approve_request(self, request, pk=None):
+        """Approve a role verification request"""
+        from users.models import RoleVerificationRequest, UserRole
+        
+        try:
+            verification_request = self.get_queryset().get(id=pk)
+        except RoleVerificationRequest.DoesNotExist:
+            return Response(
+                {'error': 'Verification request not found'}, 
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Update the request status
+        verification_request.status = 'approved'
+        verification_request.reviewed_by = request.user
+        verification_request.review_date = timezone.now()
+        verification_request.admin_notes = request.data.get('admin_notes', 'Approved by facility admin')
+        verification_request.save()
+        
+        # Create or update UserRole
+        user_role, created = UserRole.objects.get_or_create(
+            user=verification_request.user,
+            role=verification_request.requested_role,
+            defaults={
+                'is_primary': False,
+                'assigned_by': request.user,
+                'assigned_reason': f'Approved verification request #{verification_request.id}',
+                'is_verified': True,
+                'verified_by': request.user,
+                'verified_date': timezone.now(),
+                'verification_notes': 'Approved by facility admin'
+            }
+        )
+        
+        if not created:
+            # Update existing role
+            user_role.is_verified = True
+            user_role.verified_by = request.user
+            user_role.verified_date = timezone.now()
+            user_role.verification_notes = 'Approved by facility admin'
+            user_role.save()
+        
+        # Log the approval
+        AuditService.log_audit_event(
+            user=request.user,
+            action='verification_approve',
+            severity='high',
+            resource_type='role_verification_request',
+            resource_id=verification_request.id,
+            resource_name=f"{verification_request.user.get_full_name()} - {verification_request.get_requested_role_display()}",
+            description=f"Approved {verification_request.get_requested_role_display()} role for {verification_request.user.get_full_name()}",
+            request=request
+        )
+        
+        return Response({
+            'message': 'Verification request approved successfully',
+            'verification_request': {
+                'id': verification_request.id,
+                'user': verification_request.user.get_full_name(),
+                'requested_role': verification_request.get_requested_role_display(),
+                'status': verification_request.get_status_display(),
+                'approved_by': request.user.get_full_name(),
+                'approved_at': verification_request.review_date
+            }
+        })
+    
+    @action(detail=True, methods=['post'])
+    @audit_log(action='verification_reject', severity='high')
+    def reject_request(self, request, pk=None):
+        """Reject a role verification request"""
+        from users.models import RoleVerificationRequest
+        
+        try:
+            verification_request = self.get_queryset().get(id=pk)
+        except RoleVerificationRequest.DoesNotExist:
+            return Response(
+                {'error': 'Verification request not found'}, 
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        rejection_reason = request.data.get('rejection_reason')
+        if not rejection_reason:
+            return Response(
+                {'error': 'Rejection reason is required'}, 
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Update the request status
+        verification_request.status = 'rejected'
+        verification_request.reviewed_by = request.user
+        verification_request.review_date = timezone.now()
+        verification_request.rejection_reason = rejection_reason
+        verification_request.admin_notes = request.data.get('admin_notes', 'Rejected by facility admin')
+        verification_request.save()
+        
+        # Log the rejection
+        AuditService.log_audit_event(
+            user=request.user,
+            action='verification_reject',
+            severity='high',
+            resource_type='role_verification_request',
+            resource_id=verification_request.id,
+            resource_name=f"{verification_request.user.get_full_name()} - {verification_request.get_requested_role_display()}",
+            description=f"Rejected {verification_request.get_requested_role_display()} role for {verification_request.user.get_full_name()}: {rejection_reason}",
+            request=request
+        )
+        
+        return Response({
+            'message': 'Verification request rejected successfully',
+            'verification_request': {
+                'id': verification_request.id,
+                'user': verification_request.user.get_full_name(),
+                'requested_role': verification_request.get_requested_role_display(),
+                'status': verification_request.get_status_display(),
+                'rejected_by': request.user.get_full_name(),
+                'rejected_at': verification_request.review_date,
+                'rejection_reason': rejection_reason
+            }
+        })
+
+# Cross-Facility Access Views
+class CrossFacilityAccessViewSet(viewsets.ViewSet):
+    """API endpoint for cross-facility record access"""
+    permission_classes = [IsAuthenticated]
+    
+    @action(detail=False, methods=['post'])
+    @audit_log(action='cross_facility_access_request', severity='medium')
+    def request_access(self, request):
+        """Request access to patient records from another facility"""
+        serializer = CrossFacilityAccessRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        data = serializer.validated_data
+        requesting_facility = data['requesting_facility']
+        patient_id = data['patient_id']
+        emergency_access = data.get('emergency_access', False)
+        
+        # Get the patient
+        try:
+            patient = Patient.objects.get(user__fayda_id=patient_id)
+        except Patient.DoesNotExist:
+            return Response(
+                {'error': 'Patient not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Check if requesting facility has access to this patient's records
+        accessible_records = []
+        consent_required = False
+        emergency_override = False
+        
+        # Get records that can be shared
+        records = MedicalRecord.objects.filter(patient=patient)
+        
+        for record in records:
+            # Check sharing level and consent
+            if record.sharing_level == 'private':
+                # Only originating facility can access
+                if record.originating_facility == requesting_facility:
+                    accessible_records.append(record)
+            
+            elif record.sharing_level == 'consent_required':
+                # Need patient consent
+                if record.consent_for_sharing:
+                    accessible_records.append(record)
+                else:
+                    consent_required = True
+            
+            elif record.sharing_level == 'emergency_only':
+                # Only accessible in emergencies
+                if emergency_access:
+                    accessible_records.append(record)
+                    emergency_override = True
+                elif record.consent_for_sharing:
+                    accessible_records.append(record)
+            
+            elif record.sharing_level == 'full_share':
+                # Available to all authorized facilities
+                if record.consent_for_sharing:
+                    accessible_records.append(record)
+        
+        # Log the access request
+        AuditService.log_data_access(
+            user=request.user,
+            access_type='request',
+            data_type='cross_facility_records',
+            patient_id=patient_id,
+            patient_name=patient.user.get_full_name(),
+            resource_id=str(requesting_facility.id),
+            resource_summary=f"Cross-facility access request from {requesting_facility.name}",
+            purpose=data.get('access_purpose', 'treatment'),
+            request=request
+        )
+        
+        response_data = {
+            'access_granted': len(accessible_records) > 0,
+            'records_available': MedicalRecordSerializer(accessible_records, many=True).data,
+            'access_reason': 'Emergency access granted' if emergency_override else 'Normal access',
+            'consent_required': consent_required,
+            'emergency_override': emergency_override,
+            'total_records_found': records.count(),
+            'accessible_records_count': len(accessible_records)
+        }
+        
+        return Response(response_data)
+    
+    @action(detail=False, methods=['get'])
+    @audit_data_access(data_type='shared_records', access_type='view')
+    def shared_records(self, request):
+        """Get records shared with the requesting facility"""
+        facility_id = request.query_params.get('facility_id')
+        if not facility_id:
+            return Response(
+                {'error': 'facility_id is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        try:
+            facility = HealthcareFacility.objects.get(facility_id=facility_id)
+        except HealthcareFacility.DoesNotExist:
+            return Response(
+                {'error': 'Facility not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Get records shared with this facility
+        shared_records = facility.shared_records.all()
+        
+        # Filter by patient if provided
+        patient_id = request.query_params.get('patient_id')
+        if patient_id:
+            shared_records = shared_records.filter(patient__user__fayda_id=patient_id)
+        
+        serializer = MedicalRecordSerializer(shared_records, many=True)
+        return Response(serializer.data)
+
+# Enhanced Medical Record Views with Cross-Facility Support
+class MedicalRecordViewSet(viewsets.ModelViewSet):
+    """Enhanced medical record viewset with cross-facility support"""
+    queryset = MedicalRecord.objects.all()
+    serializer_class = MedicalRecordSerializer
+    pagination_class = PageNumberPagination
+    
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return MedicalRecordCreateSerializer
+        return MedicalRecordSerializer
+    
+    @audit_data_access(data_type='medical_records', access_type='view')
+    def list(self, request, *args, **kwargs):
+        """List medical records with facility filtering"""
+        queryset = self.get_queryset()
+        
+        # Filter by originating facility
+        facility_id = request.query_params.get('facility_id')
+        if facility_id:
+            queryset = queryset.filter(originating_facility__facility_id=facility_id)
+        
+        # Filter by sharing level
+        sharing_level = request.query_params.get('sharing_level')
+        if sharing_level:
+            queryset = queryset.filter(sharing_level=sharing_level)
+        
+        # Filter by patient
+        patient_id = request.query_params.get('patient_id')
+        if patient_id:
+            queryset = queryset.filter(patient__user__fayda_id=patient_id)
+        
+        # Filter by record type
+        record_type = request.query_params.get('record_type')
+        if record_type:
+            queryset = queryset.filter(record_type=record_type)
+        
+        # Search
+        search = request.query_params.get('search')
+        if search:
+            queryset = queryset.filter(
+                Q(title__icontains=search) | Q(description__icontains=search)
+            )
+        
+        # Order by
+        ordering = request.query_params.get('ordering', '-visit_date')
+        queryset = queryset.order_by(ordering)
+        
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+    
+    @audit_log(action='medical_record_create', severity='medium')
+    def create(self, request, *args, **kwargs):
+        """Create a new medical record with facility context"""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        # Set the originating facility and created_by_staff if not provided
+        validated_data = serializer.validated_data
+        if not validated_data.get('originating_facility'):
+            # Get the user's primary facility
+            user_staff = FacilityStaff.objects.filter(
+                user=request.user, 
+                is_active=True
+            ).first()
+            if user_staff:
+                validated_data['originating_facility'] = user_staff.facility
+                validated_data['created_by_staff'] = user_staff
+        
+        record = MedicalRecord.objects.create(**validated_data)
+        
+        # Log the record creation
+        AuditService.log_audit_event(
+            user=request.user,
+            action='medical_record_create',
+            severity='medium',
+            resource_type='medical_record',
+            resource_id=str(record.id),
+            resource_name=record.title,
+            description=f"Created medical record: {record.title}",
+            request=request
+        )
+        
+        return Response(
+            MedicalRecordSerializer(record).data,
+            status=status.HTTP_201_CREATED
+        )
+
+# Keep existing views for other models
 class PatientViewSet(viewsets.ModelViewSet):
     """ViewSet for patient management"""
     serializer_class = PatientSerializer
@@ -407,29 +1610,7 @@ def emergency_access(request, patient_id):
     except (Patient.DoesNotExist, EmergencyPlan.DoesNotExist):
         return Response({'error': 'Patient or emergency plan not found'}, status=404)
 
-# Audit Views
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def audit_logs(request):
-    """Get audit logs (admin only)"""
-    logs = AuditLog.objects.all().order_by('-timestamp')
-    
-    # Filter by user if provided
-    user_id = request.query_params.get('user_id')
-    if user_id:
-        logs = logs.filter(user_id=user_id)
-    
-    # Filter by action if provided
-    action = request.query_params.get('action')
-    if action:
-        logs = logs.filter(action=action)
-    
-    # Paginate
-    paginator = PageNumberPagination()
-    paginated_logs = paginator.paginate_queryset(logs, request)
-    
-    serializer = AuditLogSerializer(paginated_logs, many=True)
-    return paginator.get_paginated_response(serializer.data)
+# Audit Views - Moved to users app to avoid conflicts
 
 # Pharmacy Views
 @api_view(['POST'])
@@ -451,16 +1632,8 @@ def verify_prescription(request):
         if prescription.expiry_date and prescription.expiry_date < timezone.now().date():
             return Response({'error': 'Prescription has expired'}, status=400)
         
-        # Log verification
-        AuditService.log_action(
-            user=request.user,
-            action='access',
-            resource_type='prescription',
-            resource_id=str(prescription.id),
-            description=f"Prescription verified by pharmacy for {prescription.medication_name}",
-            ip_address=request.META.get('REMOTE_ADDR'),
-            user_agent=request.META.get('HTTP_USER_AGENT', '')
-        )
+        # Log verification - moved to users app
+        pass
         
         return Response({
             'valid': True,

@@ -6,6 +6,228 @@ import uuid
 
 User = get_user_model()
 
+class HealthcareFacility(models.Model):
+    """Registered healthcare institutions for the national eMedID ecosystem"""
+    
+    class FacilityType(models.TextChoices):
+        HOSPITAL = 'hospital', _('Hospital')
+        CLINIC = 'clinic', _('Clinic')
+        LABORATORY = 'laboratory', _('Laboratory')
+        PHARMACY = 'pharmacy', _('Pharmacy')
+        HEALTH_BUREAU = 'health_bureau', _('Health Bureau')
+        EMERGENCY_UNIT = 'emergency_unit', _('Emergency Unit')
+        SPECIALIZED_CENTER = 'specialized_center', _('Specialized Center')
+    
+    class RegistrationStatus(models.TextChoices):
+        PENDING = 'pending', _('Pending Review')
+        ACTIVE = 'active', _('Active')
+        SUSPENDED = 'suspended', _('Suspended')
+        REVOKED = 'revoked', _('Revoked')
+        INACTIVE = 'inactive', _('Inactive')
+    
+    # Facility identification
+    facility_id = models.CharField(max_length=50, unique=True, help_text="Unique facility identifier in national system")
+    name = models.CharField(max_length=200)
+    facility_type = models.CharField(max_length=30, choices=FacilityType.choices)
+    registration_status = models.CharField(max_length=20, choices=RegistrationStatus.choices, default=RegistrationStatus.PENDING)
+    
+    # Contact and location information
+    address = models.TextField()
+    city = models.CharField(max_length=100)
+    region = models.CharField(max_length=100)
+    postal_code = models.CharField(max_length=20, blank=True)
+    phone_number = models.CharField(max_length=20)
+    email = models.EmailField(blank=True)
+    website = models.URLField(blank=True)
+    
+    # Facility details
+    license_number = models.CharField(max_length=100, blank=True)
+    registration_date = models.DateField(null=True, blank=True)
+    capacity = models.IntegerField(null=True, blank=True, help_text="Number of patients facility can serve")
+    
+    # Administrative information
+    administrator_name = models.CharField(max_length=100)
+    administrator_contact = models.CharField(max_length=20)
+    administrator_email = models.EmailField()
+    
+    # Technical capabilities
+    has_electronic_records = models.BooleanField(default=True)
+    has_laboratory_services = models.BooleanField(default=False)
+    has_pharmacy_services = models.BooleanField(default=False)
+    has_emergency_services = models.BooleanField(default=False)
+    has_imaging_services = models.BooleanField(default=False)
+    
+    # Network integration
+    is_connected_to_national_network = models.BooleanField(default=False)
+    can_share_records = models.BooleanField(default=True)
+    can_access_shared_records = models.BooleanField(default=True)
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_audit_date = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        db_table = 'healthcare_facilities'
+        ordering = ['name']
+        verbose_name = _('Healthcare Facility')
+        verbose_name_plural = _('Healthcare Facilities')
+        indexes = [
+            models.Index(fields=['facility_type', 'registration_status']),
+            models.Index(fields=['region', 'city']),
+            models.Index(fields=['facility_id']),
+        ]
+    
+    def __str__(self):
+        return f"{self.name} ({str(self.get_facility_type_display())}) - {self.facility_id}"
+    
+    def is_active(self):
+        """Check if facility is active and can participate in record sharing"""
+        return self.registration_status == self.RegistrationStatus.ACTIVE
+    
+    def can_share_records_enabled(self):
+        """Check if facility can share patient records"""
+        return self.is_active() and self.can_share_records
+    
+    def can_access_shared_records_enabled(self):
+        """Check if facility can access shared patient records"""
+        return self.is_active() and self.can_access_shared_records
+    
+    def get_staff_count(self):
+        """Get number of verified staff members"""
+        return self.facility_staff.filter(verification_status=FacilityStaff.VerificationStatus.VERIFIED).count()
+    
+    def get_patient_count(self):
+        """Get number of patients registered at this facility"""
+        # Count patients who have this facility as primary or registered
+        primary_count = self.primary_patients.count()
+        registered_count = self.registered_patients.count()
+        return primary_count + registered_count
+
+class FacilityStaff(models.Model):
+    """Staff members linked to healthcare facilities"""
+    
+    class StaffRole(models.TextChoices):
+        DOCTOR = 'doctor', _('Doctor')
+        NURSE = 'nurse', _('Nurse')
+        PHARMACIST = 'pharmacist', _('Pharmacist')
+        LAB_TECHNICIAN = 'lab_technician', _('Laboratory Technician')
+        ADMINISTRATOR = 'administrator', _('Administrator')
+        RECEPTIONIST = 'receptionist', _('Receptionist')
+        SPECIALIST = 'specialist', _('Specialist')
+        INTERN = 'intern', _('Intern')
+        RESIDENT = 'resident', _('Resident')
+    
+    class VerificationStatus(models.TextChoices):
+        PENDING = 'pending', _('Pending Verification')
+        VERIFIED = 'verified', _('Verified')
+        REJECTED = 'rejected', _('Rejected')
+        EXPIRED = 'expired', _('Expired')
+    
+    # Staff identification
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='facility_affiliations')
+    facility = models.ForeignKey(HealthcareFacility, on_delete=models.CASCADE, related_name='facility_staff')
+    staff_id = models.CharField(max_length=50, unique=True, help_text="Unique staff identifier within facility")
+    
+    # Role and status
+    role = models.CharField(max_length=30, choices=StaffRole.choices)
+    is_primary_facility = models.BooleanField(default=True, help_text="Primary facility for this staff member")
+    is_active = models.BooleanField(default=True)
+    verification_status = models.CharField(max_length=20, choices=VerificationStatus.choices, default=VerificationStatus.PENDING)
+    
+    # Professional credentials
+    license_number = models.CharField(max_length=100, blank=True)
+    specialization = models.CharField(max_length=100, blank=True)
+    qualifications = models.JSONField(default=list, blank=True, help_text="List of professional qualifications")
+    
+    # Assignment details
+    assigned_by = models.ForeignKey(
+        User, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True, 
+        related_name='staff_assignments_given'
+    )
+    assigned_date = models.DateTimeField(auto_now_add=True)
+    assignment_reason = models.TextField(blank=True)
+    
+    # Verification details
+    verified_by = models.ForeignKey(
+        User, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True, 
+        related_name='staff_verifications_given'
+    )
+    verification_date = models.DateTimeField(null=True, blank=True)
+    verification_notes = models.TextField(blank=True)
+    verification_documents = models.JSONField(default=list, blank=True, help_text="List of verification document IDs")
+    
+    # Access permissions
+    can_create_records = models.BooleanField(default=True)
+    can_access_shared_records = models.BooleanField(default=True)
+    can_verify_other_staff = models.BooleanField(default=False)
+    can_manage_facility = models.BooleanField(default=False)
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_activity = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        db_table = 'facility_staff'
+        unique_together = ['user', 'facility', 'role']
+        ordering = ['facility', 'role', 'user__first_name']
+        verbose_name = _('Facility Staff')
+        verbose_name_plural = _('Facility Staff')
+        indexes = [
+            models.Index(fields=['facility', 'verification_status']),
+            models.Index(fields=['user', 'is_active']),
+            models.Index(fields=['role', 'verification_status']),
+        ]
+    
+    def __str__(self):
+        return f"{self.user.get_full_name()} - {str(self.get_role_display())} at {self.facility.name}"
+    
+    def is_verified(self):
+        """Check if staff member is verified"""
+        return self.verification_status == self.VerificationStatus.VERIFIED
+    
+    def can_perform_action(self, action):
+        """Check if staff member can perform specific actions"""
+        if not self.is_active or not self.is_verified():
+            return False
+        
+        # Define role-based permissions
+        role_permissions = {
+            self.StaffRole.DOCTOR: ['create_records', 'access_shared_records', 'prescribe_medications'],
+            self.StaffRole.NURSE: ['create_records', 'access_shared_records', 'administer_medications'],
+            self.StaffRole.PHARMACIST: ['access_shared_records', 'dispense_medications', 'verify_prescriptions'],
+            self.StaffRole.ADMINISTRATOR: ['manage_facility', 'verify_staff', 'access_audit_logs'],
+            self.StaffRole.LAB_TECHNICIAN: ['create_lab_records', 'access_shared_records'],
+        }
+        
+        return action in role_permissions.get(self.role, [])
+    
+    def get_facility_permissions(self):
+        """Get list of permissions for this staff member at this facility"""
+        permissions = []
+        
+        if self.can_create_records:
+            permissions.append('create_records')
+        if self.can_access_shared_records:
+            permissions.append('access_shared_records')
+        if self.can_verify_other_staff:
+            permissions.append('verify_staff')
+        if self.can_manage_facility:
+            permissions.append('manage_facility')
+        
+        # Add role-specific permissions
+        role_permissions = self.can_perform_action.__defaults__[0]
+        permissions.extend(role_permissions)
+        
+        return list(set(permissions))
+
 class Patient(models.Model):
     """Extended patient profile with health-specific information"""
     
@@ -33,6 +255,22 @@ class Patient(models.Model):
     data_sharing_consent = models.BooleanField(default=False)
     emergency_access_consent = models.BooleanField(default=True)
     
+    # Cross-facility access
+    primary_facility = models.ForeignKey(
+        HealthcareFacility, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True, 
+        related_name='primary_patients',
+        help_text="Primary healthcare facility for this patient"
+    )
+    registered_facilities = models.ManyToManyField(
+        HealthcareFacility, 
+        blank=True, 
+        related_name='registered_patients',
+        help_text="All facilities where patient has received care"
+    )
+    
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -46,7 +284,7 @@ class Patient(models.Model):
         return f"Patient: {self.user.get_full_name()}"
 
 class MedicalRecord(models.Model):
-    """Electronic Health Record"""
+    """Electronic Health Record with cross-facility sharing capabilities"""
     
     RECORD_TYPES = [
         ('consultation', 'Consultation'),
@@ -67,16 +305,48 @@ class MedicalRecord(models.Model):
     title = models.CharField(max_length=200)
     description = models.TextField()
     
-    # Healthcare provider
+    # Healthcare provider and facility
     provider_name = models.CharField(max_length=100)
     provider_id = models.CharField(max_length=50, blank=True)
-    facility_name = models.CharField(max_length=100)
+    originating_facility = models.ForeignKey(
+        HealthcareFacility, 
+        on_delete=models.CASCADE, 
+        related_name='originated_records',
+        help_text="Facility where this record was created"
+    )
+    created_by_staff = models.ForeignKey(
+        FacilityStaff, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True,
+        related_name='created_records',
+        help_text="Staff member who created this record"
+    )
     
     # Clinical data
     diagnosis = models.TextField(blank=True)
     symptoms = models.JSONField(default=list, blank=True)
     treatment = models.TextField(blank=True)
     notes = models.TextField(blank=True)
+    
+    # Cross-facility sharing
+    shared_with_facilities = models.ManyToManyField(
+        HealthcareFacility, 
+        blank=True, 
+        related_name='shared_records',
+        help_text="Facilities that have access to this record"
+    )
+    consent_for_sharing = models.BooleanField(default=False, help_text="Patient consent for cross-facility sharing")
+    sharing_level = models.CharField(
+        max_length=20, 
+        choices=[
+            ('private', 'Private - Only originating facility'),
+            ('consent_required', 'Consent Required - Patient approval needed'),
+            ('emergency_only', 'Emergency Only - Available in emergencies'),
+            ('full_share', 'Full Share - Available to all authorized facilities'),
+        ],
+        default='consent_required'
+    )
     
     # Dates
     visit_date = models.DateField()
@@ -334,40 +604,5 @@ class SymptomLog(models.Model):
     def __str__(self):
         return f"Symptoms: {', '.join(self.symptoms)} - {self.patient}"
 
-class AuditLog(models.Model):
-    """Audit trail for all healthcare data access and changes"""
-    
-    ACTION_TYPES = [
-        ('view', 'View'),
-        ('create', 'Create'),
-        ('update', 'Update'),
-        ('delete', 'Delete'),
-        ('access', 'Access'),
-        ('consent_granted', 'Consent Granted'),
-        ('consent_revoked', 'Consent Revoked'),
-    ]
-    
-    # User and session info
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='audit_logs')
-    session_id = models.CharField(max_length=100, blank=True)
-    ip_address = models.GenericIPAddressField()
-    user_agent = models.TextField(blank=True)
-    
-    # Action details
-    action = models.CharField(max_length=20, choices=ACTION_TYPES)
-    resource_type = models.CharField(max_length=50)  # 'patient', 'medical_record', etc.
-    resource_id = models.CharField(max_length=50, blank=True)
-    
-    # Details
-    description = models.TextField()
-    details = models.JSONField(default=dict, blank=True)
-    
-    # Timestamps
-    timestamp = models.DateTimeField(auto_now_add=True)
-    
-    class Meta:
-        db_table = 'audit_logs'
-        ordering = ['-timestamp']
-    
-    def __str__(self):
-        return f"{self.action} {self.resource_type} by {self.user} at {self.timestamp}"
+# Note: AuditLog model moved to users app to avoid conflicts
+# Use users.AuditLog for all audit logging needs

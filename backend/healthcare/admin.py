@@ -3,15 +3,95 @@ from django.utils.html import format_html
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 from .models import (
-    Patient, MedicalRecord, HealthMetric, Appointment, Prescription,
-    EmergencyContact, EmergencyPlan, SymptomLog, AuditLog
+    HealthcareFacility, FacilityStaff, Patient, MedicalRecord, HealthMetric, 
+    Appointment, Prescription, EmergencyContact, EmergencyPlan, SymptomLog
 )
+
+@admin.register(HealthcareFacility)
+class HealthcareFacilityAdmin(admin.ModelAdmin):
+    list_display = ['name', 'facility_id', 'facility_type', 'registration_status', 'city', 'region', 'staff_count', 'patient_count']
+    list_filter = ['facility_type', 'registration_status', 'region', 'city', 'has_laboratory_services', 'has_pharmacy_services']
+    search_fields = ['name', 'facility_id', 'administrator_name', 'address', 'city']
+    readonly_fields = ['created_at', 'updated_at', 'last_audit_date']
+    date_hierarchy = 'created_at'
+    
+    fieldsets = (
+        ('Facility Identification', {
+            'fields': ('facility_id', 'name', 'facility_type', 'registration_status')
+        }),
+        ('Contact Information', {
+            'fields': ('address', 'city', 'region', 'postal_code', 'phone_number', 'email', 'website')
+        }),
+        ('Administrative Information', {
+            'fields': ('administrator_name', 'administrator_contact', 'administrator_email', 'license_number', 'registration_date', 'capacity')
+        }),
+        ('Technical Capabilities', {
+            'fields': ('has_electronic_records', 'has_laboratory_services', 'has_pharmacy_services', 'has_emergency_services', 'has_imaging_services')
+        }),
+        ('Network Integration', {
+            'fields': ('is_connected_to_national_network', 'can_share_records', 'can_access_shared_records')
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at', 'last_audit_date'),
+            'classes': ('collapse',)
+        })
+    )
+    
+    def staff_count(self, obj):
+        return obj.get_staff_count()
+    staff_count.short_description = 'Staff Count'
+    
+    def patient_count(self, obj):
+        return obj.get_patient_count()
+    patient_count.short_description = 'Patient Count'
+
+@admin.register(FacilityStaff)
+class FacilityStaffAdmin(admin.ModelAdmin):
+    list_display = ['user_name', 'facility_name', 'role', 'staff_id', 'verification_status', 'is_active', 'assigned_date']
+    list_filter = ['role', 'verification_status', 'is_active', 'facility__facility_type', 'assigned_date']
+    search_fields = ['user__first_name', 'user__last_name', 'user__email', 'facility__name', 'staff_id', 'license_number']
+    readonly_fields = ['created_at', 'updated_at', 'assigned_date', 'verification_date']
+    date_hierarchy = 'assigned_date'
+    
+    fieldsets = (
+        ('Staff Identification', {
+            'fields': ('user', 'facility', 'staff_id', 'role', 'is_primary_facility')
+        }),
+        ('Status & Verification', {
+            'fields': ('is_active', 'verification_status', 'verified_by', 'verification_date', 'verification_notes')
+        }),
+        ('Professional Credentials', {
+            'fields': ('license_number', 'specialization', 'qualifications')
+        }),
+        ('Assignment Details', {
+            'fields': ('assigned_by', 'assigned_date', 'assignment_reason')
+        }),
+        ('Access Permissions', {
+            'fields': ('can_create_records', 'can_access_shared_records', 'can_verify_other_staff', 'can_manage_facility')
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at', 'last_activity'),
+            'classes': ('collapse',)
+        })
+    )
+    
+    def user_name(self, obj):
+        if obj.user:
+            return obj.user.get_full_name() or f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.username
+        return "No User"
+    user_name.short_description = 'Staff Name'
+    
+    def facility_name(self, obj):
+        if obj.facility:
+            return obj.facility.name
+        return "No Facility"
+    facility_name.short_description = 'Facility'
 
 @admin.register(Patient)
 class PatientAdmin(admin.ModelAdmin):
-    list_display = ['user_full_name', 'blood_type', 'emergency_contact_name', 'emergency_contact_phone', 'data_sharing_consent', 'created_at']
-    list_filter = ['blood_type', 'data_sharing_consent', 'emergency_access_consent', 'created_at']
-    search_fields = ['user__first_name', 'user__last_name', 'user__email', 'emergency_contact_name']
+    list_display = ['user_full_name', 'blood_type', 'primary_facility_name', 'emergency_contact_name', 'emergency_contact_phone', 'data_sharing_consent', 'created_at']
+    list_filter = ['blood_type', 'data_sharing_consent', 'emergency_access_consent', 'primary_facility__facility_type', 'created_at']
+    search_fields = ['user__first_name', 'user__last_name', 'user__email', 'emergency_contact_name', 'primary_facility__name']
     readonly_fields = ['created_at', 'updated_at']
     
     fieldsets = (
@@ -24,6 +104,9 @@ class PatientAdmin(admin.ModelAdmin):
         ('Emergency Information', {
             'fields': ('emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relationship')
         }),
+        ('Facility Registration', {
+            'fields': ('primary_facility', 'registered_facilities')
+        }),
         ('Consent & Privacy', {
             'fields': ('data_sharing_consent', 'emergency_access_consent')
         }),
@@ -34,14 +117,22 @@ class PatientAdmin(admin.ModelAdmin):
     )
     
     def user_full_name(self, obj):
-        return obj.user.get_full_name()
+        if obj.user:
+            return obj.user.get_full_name() or f"{obj.user.first_name} {obj.user.last_name}".strip() or obj.user.username
+        return "No User"
     user_full_name.short_description = 'Patient Name'
+    
+    def primary_facility_name(self, obj):
+        if obj.primary_facility:
+            return obj.primary_facility.name
+        return 'Not Assigned'
+    primary_facility_name.short_description = 'Primary Facility'
 
 @admin.register(MedicalRecord)
 class MedicalRecordAdmin(admin.ModelAdmin):
-    list_display = ['title', 'patient_name', 'record_type', 'provider_name', 'facility_name', 'visit_date', 'is_emergency_accessible']
-    list_filter = ['record_type', 'is_emergency_accessible', 'requires_consent', 'visit_date', 'created_at']
-    search_fields = ['title', 'patient__user__first_name', 'patient__user__last_name', 'provider_name', 'facility_name']
+    list_display = ['title', 'patient_name', 'record_type', 'provider_name', 'originating_facility_name', 'sharing_level', 'visit_date', 'is_emergency_accessible']
+    list_filter = ['record_type', 'sharing_level', 'is_emergency_accessible', 'requires_consent', 'visit_date', 'created_at']
+    search_fields = ['title', 'patient__user__first_name', 'patient__user__last_name', 'provider_name', 'originating_facility__name']
     readonly_fields = ['id', 'created_at', 'updated_at']
     date_hierarchy = 'visit_date'
     
@@ -50,10 +141,13 @@ class MedicalRecordAdmin(admin.ModelAdmin):
             'fields': ('id', 'patient', 'record_type', 'title', 'description')
         }),
         ('Healthcare Provider', {
-            'fields': ('provider_name', 'provider_id', 'facility_name')
+            'fields': ('provider_name', 'provider_id', 'originating_facility', 'created_by_staff')
         }),
         ('Clinical Information', {
             'fields': ('diagnosis', 'symptoms', 'treatment', 'notes')
+        }),
+        ('Cross-Facility Sharing', {
+            'fields': ('shared_with_facilities', 'consent_for_sharing', 'sharing_level')
         }),
         ('Visit Information', {
             'fields': ('visit_date', 'attachments')
@@ -68,8 +162,16 @@ class MedicalRecordAdmin(admin.ModelAdmin):
     )
     
     def patient_name(self, obj):
-        return obj.patient.user.get_full_name()
+        if obj.patient and obj.patient.user:
+            return obj.patient.user.get_full_name() or f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip() or obj.patient.user.username
+        return "No Patient"
     patient_name.short_description = 'Patient Name'
+    
+    def originating_facility_name(self, obj):
+        if obj.originating_facility:
+            return obj.originating_facility.name
+        return 'Unknown'
+    originating_facility_name.short_description = 'Originating Facility'
 
 @admin.register(HealthMetric)
 class HealthMetricAdmin(admin.ModelAdmin):
@@ -89,7 +191,9 @@ class HealthMetricAdmin(admin.ModelAdmin):
     )
     
     def patient_name(self, obj):
-        return obj.patient.user.get_full_name()
+        if obj.patient and obj.patient.user:
+            return obj.patient.user.get_full_name() or f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip() or obj.patient.user.username
+        return "No Patient"
     patient_name.short_description = 'Patient Name'
     
     def value_display(self, obj):
@@ -101,7 +205,9 @@ class HealthMetricAdmin(admin.ModelAdmin):
     value_display.short_description = 'Value'
     
     def recorded_by_name(self, obj):
-        return obj.recorded_by.get_full_name() if obj.recorded_by else "N/A"
+        if obj.recorded_by:
+            return obj.recorded_by.get_full_name() or f"{obj.recorded_by.first_name} {obj.recorded_by.last_name}".strip() or obj.recorded_by.username
+        return "N/A"
     recorded_by_name.short_description = 'Recorded By'
 
 @admin.register(Appointment)
@@ -132,7 +238,9 @@ class AppointmentAdmin(admin.ModelAdmin):
     )
     
     def patient_name(self, obj):
-        return obj.patient.user.get_full_name()
+        if obj.patient and obj.patient.user:
+            return obj.patient.user.get_full_name() or f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip() or obj.patient.user.username
+        return "No Patient"
     patient_name.short_description = 'Patient Name'
 
 @admin.register(Prescription)
@@ -163,7 +271,9 @@ class PrescriptionAdmin(admin.ModelAdmin):
     )
     
     def patient_name(self, obj):
-        return obj.patient.user.get_full_name()
+        if obj.patient and obj.patient.user:
+            return obj.patient.user.get_full_name() or f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip() or obj.patient.user.username
+        return "No Patient"
     patient_name.short_description = 'Patient Name'
 
 @admin.register(EmergencyContact)
@@ -187,7 +297,9 @@ class EmergencyContactAdmin(admin.ModelAdmin):
     )
     
     def patient_name(self, obj):
-        return obj.patient.user.get_full_name()
+        if obj.patient and obj.patient.user:
+            return obj.patient.user.get_full_name() or f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip() or obj.patient.user.username
+        return "No Patient"
     patient_name.short_description = 'Patient Name'
 
 @admin.register(EmergencyPlan)
@@ -214,7 +326,9 @@ class EmergencyPlanAdmin(admin.ModelAdmin):
     )
     
     def patient_name(self, obj):
-        return obj.patient.user.get_full_name()
+        if obj.patient and obj.patient.user:
+            return obj.patient.user.get_full_name() or f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip() or obj.patient.user.username
+        return "No Patient"
     patient_name.short_description = 'Patient Name'
 
 @admin.register(SymptomLog)
@@ -243,49 +357,15 @@ class SymptomLogAdmin(admin.ModelAdmin):
     )
     
     def patient_name(self, obj):
-        return obj.patient.user.get_full_name()
+        if obj.patient and obj.patient.user:
+            return obj.patient.user.get_full_name() or f"{obj.patient.user.first_name} {obj.patient.user.last_name}".strip() or obj.patient.user.username
+        return "No Patient"
     patient_name.short_description = 'Patient Name'
-    
+
     def symptoms_display(self, obj):
         if isinstance(obj.symptoms, list):
             return ', '.join(obj.symptoms[:3]) + ('...' if len(obj.symptoms) > 3 else '')
         return str(obj.symptoms)
     symptoms_display.short_description = 'Symptoms'
 
-@admin.register(AuditLog)
-class AuditLogAdmin(admin.ModelAdmin):
-    list_display = ['user_name', 'action', 'resource_type', 'resource_id', 'timestamp', 'ip_address']
-    list_filter = ['action', 'resource_type', 'timestamp']
-    search_fields = ['user__first_name', 'user__last_name', 'description', 'ip_address']
-    readonly_fields = ['timestamp']
-    date_hierarchy = 'timestamp'
-    
-    fieldsets = (
-        ('User Information', {
-            'fields': ('user', 'session_id', 'ip_address', 'user_agent')
-        }),
-        ('Action Details', {
-            'fields': ('action', 'resource_type', 'resource_id', 'description')
-        }),
-        ('Additional Information', {
-            'fields': ('details',),
-            'classes': ('collapse',)
-        }),
-        ('Timestamps', {
-            'fields': ('timestamp',),
-            'classes': ('collapse',)
-        })
-    )
-    
-    def user_name(self, obj):
-        return obj.user.get_full_name()
-    user_name.short_description = 'User'
-    
-    def has_add_permission(self, request):
-        return False  # Audit logs should only be created automatically
-    
-    def has_change_permission(self, request, obj=None):
-        return False  # Audit logs should not be modified
-    
-    def has_delete_permission(self, request, obj=None):
-        return request.user.is_superuser  # Only superusers can delete audit logs
+# AuditLog admin moved to users app to avoid conflicts

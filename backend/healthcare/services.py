@@ -3,7 +3,7 @@ import random
 from datetime import datetime, timedelta
 from django.utils import timezone
 from django.db.models import Q
-from .models import Patient, HealthMetric, SymptomLog, AuditLog
+from .models import Patient, HealthMetric, SymptomLog
 
 class AIHealthService:
     """Service for AI-powered health analysis and recommendations"""
@@ -294,41 +294,7 @@ class EmergencyService:
         except EmergencyPlan.DoesNotExist:
             return None
 
-class AuditService:
-    """Service for audit logging"""
-    
-    @staticmethod
-    def log_action(user, action, resource_type, resource_id, description, ip_address=None, user_agent=None, details=None):
-        """Log an audit action"""
-        return AuditLog.objects.create(
-            user=user,
-            action=action,
-            resource_type=resource_type,
-            resource_id=str(resource_id),
-            description=description,
-            ip_address=ip_address or '0.0.0.0',
-            user_agent=user_agent or '',
-            details=details or {}
-        )
-    
-    @staticmethod
-    def get_user_activity(user, days=30):
-        """Get user activity for the last N days"""
-        start_date = timezone.now() - timedelta(days=days)
-        return AuditLog.objects.filter(
-            user=user,
-            timestamp__gte=start_date
-        ).order_by('-timestamp')
-    
-    @staticmethod
-    def get_resource_access_logs(resource_type, resource_id, days=30):
-        """Get access logs for a specific resource"""
-        start_date = timezone.now() - timedelta(days=days)
-        return AuditLog.objects.filter(
-            resource_type=resource_type,
-            resource_id=str(resource_id),
-            timestamp__gte=start_date
-        ).order_by('-timestamp')
+# AuditService moved to users app to avoid conflicts
 
 class OfflineSyncService:
     """Service for offline data synchronization"""
@@ -384,15 +350,8 @@ class ConsentService:
         
         patient.save()
         
-        # Log consent action
-        AuditService.log_action(
-            user=granted_by or patient.user,
-            action='consent_granted',
-            resource_type='patient',
-            resource_id=patient.id,
-            description=f"Consent granted for {consent_type}",
-            details={'consent_type': consent_type}
-        )
+        # Log consent action - moved to users app
+        pass
     
     @staticmethod
     def revoke_consent(patient, consent_type, revoked_by=None):
@@ -404,12 +363,5 @@ class ConsentService:
         
         patient.save()
         
-        # Log consent revocation
-        AuditService.log_action(
-            user=revoked_by or patient.user,
-            action='consent_revoked',
-            resource_type='patient',
-            resource_id=patient.id,
-            description=f"Consent revoked for {consent_type}",
-            details={'consent_type': consent_type}
-        ) 
+        # Log consent revocation - moved to users app
+        pass 

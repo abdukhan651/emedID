@@ -32,6 +32,9 @@ ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1').split(','
 
 # Application definition
 
+# Custom user model
+AUTH_USER_MODEL = 'users.User'
+
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -54,6 +57,10 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # Audit and compliance middleware
+    'users.middleware.AuditMiddleware',
+    'users.middleware.DataAccessMiddleware',
+    'users.middleware.SecurityMiddleware',
 ]
 
 ROOT_URLCONF = 'backend.urls'
@@ -128,6 +135,36 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# Audit and Compliance Settings
+AUDIT_SETTINGS = {
+    'ENABLE_AUDIT_LOGGING': True,
+    'ENABLE_DATA_ACCESS_LOGGING': True,
+    'ENABLE_CONSENT_LOGGING': True,
+    'ENABLE_SECURITY_MONITORING': True,
+    'AUDIT_LOG_RETENTION_DAYS': 2555,  # 7 years for HIPAA compliance
+    'DATA_ACCESS_LOG_RETENTION_DAYS': 2555,
+    'CONSENT_LOG_RETENTION_DAYS': 2555,
+    'COMPLIANCE_REPORT_RETENTION_DAYS': 2555,
+    'SENSITIVE_FIELDS': [
+        'password', 'ssn', 'credit_card', 'bank_account',
+        'medical_record_number', 'diagnosis', 'medication'
+    ],
+    'SKIP_AUDIT_PATHS': [
+        '/static/', '/media/', '/admin/jsi18n/', '/favicon.ico',
+        '/health/', '/metrics/', '/api/audit/logs/'
+    ],
+    'HIGH_SEVERITY_ACTIONS': [
+        'delete', 'export', 'password_change', 'role_assign',
+        'permission_grant', 'permission_revoke', 'security_alert'
+    ],
+    'MEDIUM_SEVERITY_ACTIONS': [
+        'update', 'create', 'login', 'logout', 'profile_update'
+    ],
+    'LOW_SEVERITY_ACTIONS': [
+        'read', 'view', 'list', 'search'
+    ],
+}
+
 # Custom User Model
 AUTH_USER_MODEL = 'users.User'
 
@@ -166,3 +203,7 @@ FAYDA_CLIENT_ASSERTION_TYPE = config('FAYDA_CLIENT_ASSERTION_TYPE')
 # Test Fayda IDs
 FAYDA_TEST_ID_1 = config('FAYDA_TEST_ID_1')
 FAYDA_TEST_ID_2 = config('FAYDA_TEST_ID_2')
+
+# Development/Testing Settings
+FAYDA_TEST_MODE = config('FAYDA_TEST_MODE', default=False, cast=bool)
+FAYDA_FALLBACK_AUTH = config('FAYDA_FALLBACK_AUTH', default=True, cast=bool)

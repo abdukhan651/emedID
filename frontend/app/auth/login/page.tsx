@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Breadcrumb } from "@/components/ui/breadcrumb"
-import { Fingerprint, Smartphone, Shield, ArrowLeft, AlertCircle, CheckCircle } from "lucide-react"
+import { Fingerprint, Smartphone, Shield, ArrowLeft, AlertCircle, CheckCircle, CreditCard, QrCode } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { FaydaAuth } from "@/lib/fayda-auth"
@@ -20,6 +20,9 @@ export default function LoginPage() {
   const [isDemoMode, setIsDemoMode] = useState(false)
   const [defaultTab, setDefaultTab] = useState("biometric")
   const [showDemoAlert, setShowDemoAlert] = useState(false)
+  const [emedId, setEmedId] = useState("")
+  const [pin, setPin] = useState("")
+  const [error, setError] = useState("")
   const router = useRouter()
   const searchParams = useSearchParams()
 
@@ -41,38 +44,140 @@ export default function LoginPage() {
     } else if (mode === 'biometric') {
       setDefaultTab("biometric")
       setShowDemoAlert(true)
+    } else if (mode === 'emedid') {
+      setDefaultTab("emedid")
     }
   }, [searchParams])
 
   const handleBiometricLogin = async () => {
     setIsLoading(true)
     // Simulate biometric authentication
-    setTimeout(() => {
+    setTimeout(async () => {
       setIsLoading(false)
-      router.push("/auth/role-selection")
+      
+      // For demo mode, simulate successful login and check PIN
+      try {
+        // In real implementation, this would be the actual biometric auth result
+        const mockAccessToken = 'mock_biometric_token_' + Date.now()
+        localStorage.setItem('access_token', mockAccessToken)
+        
+        const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
+        const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
+          headers: {
+            'Authorization': `Bearer ${mockAccessToken}`,
+            'Content-Type': 'application/json',
+          },
+        })
+        
+        if (pinCheckResponse.ok) {
+          const pinData = await pinCheckResponse.json()
+          console.log('PIN check after biometric login:', pinData) // Debug log
+          
+          // If user doesn't have a PIN set, redirect to PIN setup
+          if (pinData.success && pinData.data && !pinData.data.pin_set) {
+            console.log('No PIN set after biometric login, redirecting to PIN setup') // Debug log
+            router.push('/auth/pin-setup')
+          } else {
+            router.push('/auth/role-selection')
+          }
+        } else {
+          router.push('/auth/role-selection')
+        }
+      } catch (error) {
+        console.error('Error checking PIN after biometric login:', error)
+        router.push('/auth/role-selection')
+      }
     }, 2000)
   }
 
   const handleFaydaLogin = async () => {
     setIsLoading(true)
     try {
-      if (isDemoMode) {
-        // In demo mode, show alert and fallback to biometric
-        setShowDemoAlert(true)
-        setTimeout(() => {
-          setIsLoading(false)
-          setDefaultTab("biometric")
-        }, 1000)
-      } else {
-        // In production, redirect to Fayda OIDC
-        FaydaAuth.redirectToFayda()
-      }
+      FaydaAuth.redirectToFayda() 
     } catch (error) {
       console.error('Fayda login error:', error)
       setIsLoading(false)
       setShowDemoAlert(true)
       setDefaultTab("biometric")
     }
+  }
+
+  const handleEmedIdLogin = async () => {
+    setIsLoading(true)
+    setError("")
+    
+    const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+    
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/users/emed-id-login/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          emed_id: emedId,
+          pin: pin
+        }),
+      })
+
+      const data = await response.json()
+
+      if (data.success) {
+        // Store tokens
+        localStorage.setItem('access_token', data.data.access_token)
+        localStorage.setItem('refresh_token', data.data.refresh_token)
+        
+        // Redirect to role selection
+        router.push("/auth/role-selection")
+      } else {
+        setError(data.error || 'Login failed')
+      }
+    } catch (error) {
+      setError('Network error. Please try again.')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handlePhoneOtpLogin = async () => {
+    setIsLoading(true)
+    // Simulate phone + OTP authentication
+    setTimeout(async () => {
+      setIsLoading(false)
+      
+      // For demo mode, simulate successful login and check PIN
+      try {
+        // In real implementation, this would be the actual phone OTP auth result
+        const mockAccessToken = 'mock_phone_token_' + Date.now()
+        localStorage.setItem('access_token', mockAccessToken)
+        
+        const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
+        const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
+          headers: {
+            'Authorization': `Bearer ${mockAccessToken}`,
+            'Content-Type': 'application/json',
+          },
+        })
+        
+        if (pinCheckResponse.ok) {
+          const pinData = await pinCheckResponse.json()
+          console.log('PIN check after phone OTP login:', pinData) // Debug log
+          
+          // If user doesn't have a PIN set, redirect to PIN setup
+          if (pinData.success && pinData.data && !pinData.data.pin_set) {
+            console.log('No PIN set after phone OTP login, redirecting to PIN setup') // Debug log
+            router.push('/auth/pin-setup')
+          } else {
+            router.push('/auth/role-selection')
+          }
+        } else {
+          router.push('/auth/role-selection')
+        }
+      } catch (error) {
+        console.error('Error checking PIN after phone OTP login:', error)
+        router.push('/auth/role-selection')
+      }
+    }, 2000)
   }
 
   return (
@@ -109,8 +214,16 @@ export default function LoginPage() {
           <Alert className="mb-6">
             <AlertCircle className="h-4 w-4" />
             <AlertDescription>
-              <strong>Demo Mode:</strong> Fayda OIDC is not available in demo. Using biometric authentication for demonstration.
+              <strong>Demo Mode:</strong> Biometric authentication is simulated. Fayda OIDC uses real authentication.
             </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Error Alert */}
+        {error && (
+          <Alert className="mb-6" variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
@@ -121,14 +234,22 @@ export default function LoginPage() {
           </CardHeader>
           <CardContent>
             <Tabs defaultValue={defaultTab} className="space-y-4">
-              <TabsList className="grid w-full grid-cols-2">
+              <TabsList className="grid w-full grid-cols-4">
                 <TabsTrigger value="biometric" className="flex items-center gap-2">
                   <Fingerprint className="w-4 h-4" />
                   Biometric
                 </TabsTrigger>
+                <TabsTrigger value="emedid" className="flex items-center gap-2">
+                  <CreditCard className="w-4 h-4" />
+                  eMedID
+                </TabsTrigger>
+                <TabsTrigger value="phone" className="flex items-center gap-2">
+                  <Smartphone className="w-4 h-4" />
+                  Phone
+                </TabsTrigger>
                 <TabsTrigger value="fayda" className="flex items-center gap-2">
                   <Shield className="w-4 h-4" />
-                  Fayda ID
+                  Fayda
                 </TabsTrigger>
               </TabsList>
 
@@ -166,6 +287,101 @@ export default function LoginPage() {
                 </div>
               </TabsContent>
 
+              <TabsContent value="emedid" className="space-y-4">
+                <div className="text-center py-4">
+                  <CreditCard className="w-16 h-16 text-blue-600 mx-auto mb-4" />
+                  <h3 className="text-lg font-semibold mb-2">eMedID + PIN Login</h3>
+                  <p className="text-gray-600 mb-6">Use your eMedID and 6-digit PIN</p>
+                </div>
+                
+                <div className="space-y-4">
+                  <div>
+                    <Label htmlFor="emedId">eMedID</Label>
+                    <Input
+                      id="emedId"
+                      type="text"
+                      placeholder="EMD-1234"
+                      value={emedId}
+                      onChange={(e) => setEmedId(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                  
+                  <div>
+                    <Label htmlFor="pin">6-Digit PIN</Label>
+                    <Input
+                      id="pin"
+                      type="password"
+                      placeholder="123456"
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value)}
+                      maxLength={6}
+                      className="mt-1"
+                    />
+                  </div>
+                  
+                  <div className="space-y-3 mb-6">
+                    <div className="flex items-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Fast daily login</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>No biometric required</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Secure PIN protection</span>
+                    </div>
+                  </div>
+                  
+                  <Button onClick={handleEmedIdLogin} disabled={isLoading || !emedId || !pin} className="w-full">
+                    {isLoading ? (
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                        Authenticating...
+                      </div>
+                    ) : (
+                      "Login with eMedID"
+                    )}
+                  </Button>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="phone" className="space-y-4">
+                <div className="text-center py-8">
+                  <Smartphone className="w-24 h-24 text-blue-600 mx-auto mb-4" />
+                  <h3 className="text-lg font-semibold mb-2">Phone + OTP Login</h3>
+                  <p className="text-gray-600 mb-6">Receive OTP on your registered phone</p>
+                  
+                  <div className="space-y-3 mb-6">
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Quick access via SMS</span>
+                    </div>
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>No app installation needed</span>
+                    </div>
+                    <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <span>Works on any device</span>
+                    </div>
+                  </div>
+                  
+                  <Button onClick={handlePhoneOtpLogin} disabled={isLoading} className="w-full">
+                    {isLoading ? (
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                        Sending OTP...
+                      </div>
+                    ) : (
+                      "Login with Phone + OTP"
+                    )}
+                  </Button>
+                </div>
+              </TabsContent>
+
               <TabsContent value="fayda" className="space-y-4">
                 <div className="text-center py-8">
                   <Shield className="w-24 h-24 text-blue-600 mx-auto mb-4" />
@@ -191,16 +407,16 @@ export default function LoginPage() {
                     {isLoading ? (
                       <div className="flex items-center gap-2">
                         <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                        {isDemoMode ? "Demo Mode - Redirecting..." : "Connecting to Fayda..."}
+                        Connecting to Fayda...
                       </div>
                     ) : (
-                      isDemoMode ? "Demo: Try Fayda (Fallback to Biometric)" : "Login with Fayda"
+                      "Login with Fayda"
                     )}
                   </Button>
                   
                   {isDemoMode && (
                     <p className="text-xs text-gray-500 mt-2">
-                      In demo mode, this will fallback to biometric authentication
+                      Real Fayda OIDC authentication - biometric is simulated
                     </p>
                   )}
                 </div>
@@ -215,6 +431,12 @@ export default function LoginPage() {
           Don't have an account?{" "}
           <Link href="/auth/register" className="text-blue-600 hover:underline">
             Register here
+          </Link>
+        </p>
+        <p className="text-sm text-gray-500 mt-2">
+          Forgot your eMedID or PIN?{" "}
+          <Link href="/auth/recovery" className="text-blue-600 hover:underline">
+            Recover access
           </Link>
         </p>
       </div>

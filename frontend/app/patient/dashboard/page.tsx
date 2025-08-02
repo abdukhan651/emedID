@@ -33,6 +33,7 @@ import {
   Settings,
   User,
   Lock,
+  Unlock,
   MessageSquare,
   Download,
   Upload,
@@ -41,6 +42,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
+import { EmedIdDisplay } from "@/components/EmedIdDisplay"
 
 export default function PatientDashboard() {
   const [notifications, setNotifications] = useState(3)
@@ -198,6 +200,9 @@ export default function PatientDashboard() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {/* eMedID Display */}
+              <EmedIdDisplay variant="header" />
+              
               {offlineState.isOffline && (
                 <Badge variant="destructive" className="flex items-center gap-1">
                   <WifiOff className="w-3 h-3" />
@@ -582,20 +587,67 @@ export default function PatientDashboard() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
+                <div className="space-y-6">
+                  {/* eMedID Information */}
+                  <EmedIdDisplay variant="profile" />
+                  
+                  <div className="border-t pt-6">
+                    <h4 className="font-medium mb-4">Personal Information</h4>
+                    <div className="space-y-4">
+                      <div>
+                        <Label htmlFor="name">Full Name</Label>
+                        <Input id="name" defaultValue="John Doe" className="mt-1" />
+                      </div>
+                      <div>
+                        <Label htmlFor="email">Email</Label>
+                        <Input id="email" type="email" defaultValue="john.doe@example.com" className="mt-1" />
+                      </div>
+                      <div>
+                        <Label htmlFor="phone">Phone Number</Label>
+                        <Input id="phone" defaultValue="+1 (555) 123-4567" className="mt-1" />
+                      </div>
+                      <Button>Save Changes</Button>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Lock className="w-5 h-5" />
+                  PIN Management
+                </CardTitle>
+                <CardDescription>Manage your 6-digit PIN for daily logins</CardDescription>
+              </CardHeader>
+              <CardContent>
                 <div className="space-y-4">
-                  <div>
-                    <Label htmlFor="name">Full Name</Label>
-                    <Input id="name" defaultValue="John Doe" className="mt-1" />
+                  <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                    <div>
+                      <h4 className="font-medium">Current PIN Status</h4>
+                      <p className="text-sm text-gray-600">Your PIN is used for eMedID + PIN login</p>
+                    </div>
+                    <Badge variant="outline" className="flex items-center gap-1">
+                      <Lock className="w-3 h-3" />
+                      PIN Set
+                    </Badge>
                   </div>
-                  <div>
-                    <Label htmlFor="email">Email</Label>
-                    <Input id="email" type="email" defaultValue="john.doe@example.com" className="mt-1" />
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm">
+                      <Lock className="w-4 h-4 mr-2" />
+                      Change PIN
+                    </Button>
+                    <Button variant="outline" size="sm">
+                      <Unlock className="w-4 h-4 mr-2" />
+                      Reset PIN
+                    </Button>
                   </div>
-                  <div>
-                    <Label htmlFor="phone">Phone Number</Label>
-                    <Input id="phone" defaultValue="+1 (555) 123-4567" className="mt-1" />
+                  <div className="text-xs text-gray-500">
+                    <p>• Your PIN is securely hashed and never stored in plain text</p>
+                    <p>• PIN changes require re-authentication</p>
+                    <p>• Keep your PIN private and secure</p>
                   </div>
-                  <Button>Save Changes</Button>
                 </div>
               </CardContent>
             </Card>

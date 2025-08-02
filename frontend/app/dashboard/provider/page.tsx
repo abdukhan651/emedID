@@ -7,10 +7,9 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Breadcrumb } from "@/components/ui/breadcrumb"
 import { Stethoscope, Search, Users, FileText, Plus, AlertTriangle, Shield, Bot, Upload, Eye, User } from "lucide-react"
 import Link from "next/link"
-import { getBreadcrumbs } from "@/lib/breadcrumbs"
+import { Navigation } from "@/components/Navigation"
 
 export default function ProviderDashboard() {
   const [searchQuery, setSearchQuery] = useState("")
@@ -65,149 +64,104 @@ export default function ProviderDashboard() {
   ]
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Breadcrumb */}
-      <div className="bg-white/80 backdrop-blur-sm border-b">
-        <div className="container mx-auto px-4 py-2">
-          <Breadcrumb items={getBreadcrumbs('providerDashboard')} />
-        </div>
-      </div>
-      {/* Header */}
-      <div className="bg-white shadow-sm border-b">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-10 h-10 bg-green-600 rounded-full flex items-center justify-center">
-                <Stethoscope className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h1 className="text-xl font-semibold">Provider Dashboard</h1>
-                <p className="text-sm text-gray-600">Dr. Sarah Johnson - Cardiology</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm">
-                <Plus className="w-4 h-4 mr-2" />
-                New Visit
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
+    <Navigation 
+      title="Provider Dashboard" 
+      subtitle="Dr. Sarah Johnson - Cardiology"
+      breadcrumbKey="providerDashboard"
+      showRoleSwitcher={true}
+    >
+      <Tabs defaultValue="overview" className="space-y-6">
+        <TabsList className="grid w-full grid-cols-6">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="patients">Patients</TabsTrigger>
+          <TabsTrigger value="schedule">Schedule</TabsTrigger>
+          <TabsTrigger value="records">Records</TabsTrigger>
+          <TabsTrigger value="ai">AI Health</TabsTrigger>
+          <TabsTrigger value="settings">Settings</TabsTrigger>
+        </TabsList>
 
-      <div className="container mx-auto px-4 py-6">
-        <Tabs defaultValue="overview" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-6">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="patients">Patients</TabsTrigger>
-            <TabsTrigger value="visits">Visits</TabsTrigger>
-            <TabsTrigger value="labs">Lab Results</TabsTrigger>
-            <TabsTrigger value="prescriptions">Prescriptions</TabsTrigger>
-            <TabsTrigger value="consent">Consent</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="overview" className="space-y-6">
-            {/* Quick Stats */}
-            <div className="grid md:grid-cols-4 gap-6">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium">Today's Patients</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">12</div>
-                  <p className="text-xs text-gray-600">3 pending</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium">Active Cases</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">45</div>
-                  <p className="text-xs text-gray-600">Under treatment</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium">Lab Results</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">8</div>
-                  <p className="text-xs text-gray-600">Pending review</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium">Prescriptions</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">23</div>
-                  <p className="text-xs text-gray-600">This week</p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Today's Schedule */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Users className="w-5 h-5" />
-                  Today's Schedule
-                </CardTitle>
+        {/* Overview Tab */}
+        <TabsContent value="overview" className="space-y-6">
+          {/* Quick Actions */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="cursor-pointer hover:shadow-md transition-shadow">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium">New Visit</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="space-y-4">
-                  {todaySchedule.map((appointment, index) => (
-                    <div key={index} className="flex items-center justify-between p-4 border rounded-lg">
-                      <div className="flex items-center gap-4">
-                        <div className="text-sm font-mono bg-gray-100 px-2 py-1 rounded">{appointment.time}</div>
-                        <div>
-                          <h4 className="font-medium">{appointment.patient}</h4>
-                          <p className="text-sm text-gray-600">{appointment.type}</p>
-                        </div>
-                      </div>
-                      <Badge
-                        variant={
-                          appointment.status === "confirmed"
-                            ? "default"
-                            : appointment.status === "in-progress"
-                              ? "secondary"
-                              : "outline"
-                        }
-                      >
-                        {appointment.status}
-                      </Badge>
-                    </div>
-                  ))}
+                <div className="flex items-center justify-between">
+                  <Plus className="w-8 h-8 text-blue-500" />
+                  <span className="text-2xl font-bold">+</span>
                 </div>
               </CardContent>
             </Card>
 
+            <Card className="cursor-pointer hover:shadow-md transition-shadow">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium">Today's Patients</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <Users className="w-8 h-8 text-green-500" />
+                  <span className="text-2xl font-bold">{todaySchedule.length}</span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="cursor-pointer hover:shadow-md transition-shadow">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium">Pending Records</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <FileText className="w-8 h-8 text-orange-500" />
+                  <span className="text-2xl font-bold">5</span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="cursor-pointer hover:shadow-md transition-shadow">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium">AI Analysis</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <Bot className="w-8 h-8 text-purple-500" />
+                  <span className="text-2xl font-bold">3</span>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Recent Activity */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Recent Patients */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <FileText className="w-5 h-5" />
+                  <Users className="w-5 h-5" />
                   Recent Patients
                 </CardTitle>
+                <CardDescription>Patients you've seen recently</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {recentPatients.map((patient) => (
-                    <div key={patient.id} className="flex items-center justify-between p-4 border rounded-lg">
-                      <div>
-                        <h4 className="font-medium">{patient.name}</h4>
-                        <p className="text-sm text-gray-600">
-                          Age: {patient.age} • {patient.condition}
-                        </p>
-                        <p className="text-sm text-gray-500">Last visit: {patient.lastVisit}</p>
+                    <div key={patient.id} className="flex items-center justify-between p-3 border rounded-lg">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                          <User className="w-4 h-4 text-blue-600" />
+                        </div>
+                        <div>
+                          <p className="font-medium">{patient.name}</p>
+                          <p className="text-sm text-gray-500">{patient.age} years • {patient.condition}</p>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Badge variant="outline">{patient.status}</Badge>
-                        <Button variant="outline" size="sm">
+                        <Badge variant={patient.status === 'stable' ? 'default' : 'secondary'}>
+                          {patient.status}
+                        </Badge>
+                        <Button variant="ghost" size="sm">
                           <Eye className="w-4 h-4" />
                         </Button>
                       </div>
@@ -216,136 +170,134 @@ export default function ProviderDashboard() {
                 </div>
               </CardContent>
             </Card>
-          </TabsContent>
 
-          <TabsContent value="patients" className="space-y-6">
+            {/* Today's Schedule */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <Search className="w-5 h-5" />
-                  Patient Search
+                  <Stethoscope className="w-5 h-5" />
+                  Today's Schedule
                 </CardTitle>
+                <CardDescription>Your appointments for today</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="flex gap-4 mb-6">
-                  <Input
-                    placeholder="Search by name, ID, or phone number..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="flex-1"
-                  />
-                  <Button>Search</Button>
-                </div>
-
-                {/* Consent Check Alert */}
-                <Alert className="mb-4">
-                  <Shield className="h-4 w-4" />
-                  <AlertDescription>
-                    Patient consent verification required for all record access. Access will be automatically logged.
-                  </AlertDescription>
-                </Alert>
-
-                <div className="text-center py-8 text-gray-500">Enter search criteria to find patients</div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="visits" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Plus className="w-5 h-5" />
-                  Add New Visit Record
-                </CardTitle>
-                <CardDescription>Document patient symptoms, diagnosis, and treatment</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid md:grid-cols-1 gap-4">
-                  <Link href="/dashboard/provider/visit-record">
-                    <Button className="w-full h-20 bg-transparent border-2 border-dashed border-gray-300 hover:border-blue-500 hover:bg-blue-50">
-                      <Plus className="w-6 h-6 mr-2" />
-                      Create Visit Record
-                    </Button>
-                  </Link>
+                <div className="space-y-3">
+                  {todaySchedule.map((appointment, index) => (
+                    <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
+                      <div className="flex items-center gap-3">
+                        <div className="text-sm font-mono text-gray-500 w-12">
+                          {appointment.time}
+                        </div>
+                        <div>
+                          <p className="font-medium">{appointment.patient}</p>
+                          <p className="text-sm text-gray-500">{appointment.type}</p>
+                        </div>
+                      </div>
+                      <Badge variant={
+                        appointment.status === 'confirmed' ? 'default' : 
+                        appointment.status === 'in-progress' ? 'secondary' : 'outline'
+                      }>
+                        {appointment.status}
+                      </Badge>
+                    </div>
+                  ))}
                 </div>
               </CardContent>
             </Card>
-          </TabsContent>
+          </div>
 
-          <TabsContent value="labs" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Upload className="w-5 h-5" />
-                  Lab Results Management
-                </CardTitle>
-                <CardDescription>Upload and manage laboratory reports</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid md:grid-cols-2 gap-4">
-                  <Link href="/dashboard/provider/lab-result">
-                    <Button variant="outline" className="w-full h-20 bg-transparent border-2 border-dashed border-gray-300 hover:border-blue-500 hover:bg-blue-50">
-                      <Upload className="w-6 h-6 mr-2" />
-                      Enter Lab Results
-                    </Button>
-                  </Link>
-                  <Button variant="outline" className="h-20 bg-transparent">
-                    <FileText className="w-6 h-6 mr-2" />
-                    View Pending Results
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
+          {/* Alerts */}
+          <Alert>
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription>
+              You have 3 pending lab results to review and 2 patient records that need updates.
+            </AlertDescription>
+          </Alert>
+        </TabsContent>
 
-          <TabsContent value="prescriptions" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Bot className="w-5 h-5" />
-                  AI-Powered Prescription Assistant
-                </CardTitle>
-                <CardDescription>Smart medication checking with drug interaction alerts</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Alert className="mb-4">
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertDescription>
-                    AI medication checker will alert you to potential drug interactions and contraindications.
-                  </AlertDescription>
-                </Alert>
-                <Link href="/dashboard/provider/prescription">
-                  <Button className="w-full">
-                    <Plus className="w-4 h-4 mr-2" />
-                    Create New Prescription
-                  </Button>
-                </Link>
-              </CardContent>
-            </Card>
-          </TabsContent>
+        {/* Patients Tab */}
+        <TabsContent value="patients" className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-4">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
+                <Input
+                  placeholder="Search patients..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10 w-80"
+                />
+              </div>
+            </div>
+            <Button>
+              <Plus className="w-4 h-4 mr-2" />
+              Add Patient
+            </Button>
+          </div>
 
-          <TabsContent value="consent" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Shield className="w-5 h-5" />
-                  Patient Consent Verification
-                </CardTitle>
-                <CardDescription>All patient record access requires verified consent</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Alert>
-                  <Shield className="h-4 w-4" />
-                  <AlertDescription>
-                    Every access to patient records is logged and requires active consent verification. Patients can
-                    grant or revoke access permissions at any time.
-                  </AlertDescription>
-                </Alert>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
-    </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Patient Directory</CardTitle>
+              <CardDescription>Manage and view all your patients</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-gray-500">Patient management interface will be implemented here.</p>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Schedule Tab */}
+        <TabsContent value="schedule" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Appointment Schedule</CardTitle>
+              <CardDescription>Manage your appointments and schedule</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-gray-500">Schedule management interface will be implemented here.</p>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Records Tab */}
+        <TabsContent value="records" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Medical Records</CardTitle>
+              <CardDescription>Access and manage patient medical records</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-gray-500">Medical records interface will be implemented here.</p>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* AI Health Tab */}
+        <TabsContent value="ai" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>AI Health Assistant</CardTitle>
+              <CardDescription>AI-powered health analysis and recommendations</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-gray-500">AI health interface will be implemented here.</p>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Settings Tab */}
+        <TabsContent value="settings" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Provider Settings</CardTitle>
+              <CardDescription>Manage your account and preferences</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-gray-500">Settings interface will be implemented here.</p>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </Navigation>
   )
 }
