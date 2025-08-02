@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Stethoscope, Search, Users, FileText, Plus, AlertTriangle, Shield, Bot, Upload, Eye, User } from "lucide-react"
+import { Stethoscope, Search, Users, FileText, Plus, AlertTriangle, Shield, Bot, Upload, Eye, User, Calendar } from "lucide-react"
 import Link from "next/link"
 import { Navigation } from "@/components/Navigation"
 import { apiService, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule } from "@/lib/api"
@@ -450,7 +450,7 @@ export default function ProviderDashboard() {
           <Card>
             <CardHeader>
               <CardTitle>Medical Records</CardTitle>
-              <CardDescription>Access and manage patient medical records</CardDescription>
+              <CardDescription>Access and manage patient medical records using OTP verification</CardDescription>
             </CardHeader>
             <CardContent>
               {accessStep === "request" && (
@@ -478,23 +478,95 @@ export default function ProviderDashboard() {
                 </div>
               )}
               {accessStep === "records" && (
-                <div>
-                  <h3 className="text-lg font-medium">Medical Records for {patientIdentifier}</h3>
-                  <Button variant="outline" onClick={() => { setAccessStep("request"); setRecords([]); setPatientIdentifier(""); setOtp("") }}>Start New Search</Button>
-                  <div className="mt-4 space-y-4">
-                    {recordsLoading ? (
-                      <p>Loading records...</p>
-                    ) : records.length > 0 ? (
-                      records.map((record, index) => (
-                        <div key={`${record.id}-${index}`} className="p-4 border rounded-lg">
-                          <h4 className="font-medium">{record.title}</h4>
-                          <p className="text-sm text-gray-600">{record.description}</p>
-                          <div className="text-xs text-gray-500 mt-2">{record.visit_date}</div>
+                <div className="grid lg:grid-cols-3 gap-6">
+                  {/* Patient Info Sidebar */}
+                  <div className="lg:col-span-1">
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                          <User className="w-5 h-5" />
+                          Patient Information
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        <div>
+                          <p className="text-sm font-medium">Patient ID</p>
+                          <p className="text-lg font-semibold">{patientIdentifier}</p>
                         </div>
-                      ))
-                    ) : (
-                      <p>No records found for this patient.</p>
-                    )}
+                        <div>
+                          <p className="text-sm font-medium">Name</p>
+                          <p className="text-sm text-gray-600">Patient Name</p>
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium">Age</p>
+                          <p className="text-sm text-gray-600">-- years</p>
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium">Blood Type</p>
+                          <p className="text-sm text-gray-600">--</p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {/* Records Section */}
+                  <div className="lg:col-span-2">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-lg font-medium">Medical Records</h3>
+                      <div className="flex gap-2">
+                        <Link href={`/dashboard/provider/visit-record?patient=${patientIdentifier}`}>
+                          <Button>
+                            <Plus className="w-4 h-4 mr-2" />
+                            Add New Record
+                          </Button>
+                        </Link>
+                        <Button variant="outline" onClick={() => { setAccessStep("request"); setRecords([]); setPatientIdentifier(""); setOtp("") }}>
+                          Start New Search
+                        </Button>
+                      </div>
+                    </div>
+                    
+                    <Card>
+                      <CardContent className="p-6">
+                        {recordsLoading ? (
+                          <div className="text-center py-8">
+                            <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+                            <p>Loading records...</p>
+                          </div>
+                        ) : records.length > 0 ? (
+                          <div className="space-y-4">
+                            {records.map((record, index) => (
+                              <div key={`${record.id}-${index}`} className="p-4 border rounded-lg hover:shadow-sm transition-shadow">
+                                <div className="flex items-start justify-between">
+                                  <div className="flex-1">
+                                    <h4 className="font-medium text-lg">{record.title}</h4>
+                                    <p className="text-sm text-gray-600 mt-1">{record.description}</p>
+                                    <div className="flex items-center gap-4 mt-2 text-xs text-gray-500">
+                                      <span>{record.visit_date}</span>
+                                    </div>
+                                  </div>
+                                  <Button variant="ghost" size="sm">
+                                    <Eye className="w-4 h-4" />
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="text-center py-12">
+                            <FileText className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                            <h4 className="text-lg font-medium text-gray-900 mb-2">No Records Found</h4>
+                            <p className="text-gray-600 mb-6">This patient doesn't have any medical records yet.</p>
+                            <Link href={`/dashboard/provider/visit-record?patient=${patientIdentifier}`}>
+                              <Button>
+                                <Plus className="w-4 h-4 mr-2" />
+                                Create First Record
+                              </Button>
+                            </Link>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
                   </div>
                 </div>
               )}

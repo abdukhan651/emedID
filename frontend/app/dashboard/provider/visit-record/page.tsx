@@ -1,6 +1,7 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { useSearchParams } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -27,15 +28,19 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
+import { apiService } from "@/lib/api"
 
 export default function VisitRecordPage() {
+  const searchParams = useSearchParams()
+  const patientParam = searchParams.get('patient')
+  
   const [isLoading, setIsLoading] = useState(false)
   const [patientData, setPatientData] = useState({
-    name: "John Doe",
-    age: 45,
-    id: "P-2024-001",
-    bloodType: "O+",
-    allergies: ["Penicillin", "Shellfish"],
+    name: "Patient Name",
+    age: 0,
+    id: patientParam || "P-2024-001",
+    bloodType: "--",
+    allergies: [],
   })
 
   const [visitData, setVisitData] = useState({
@@ -71,12 +76,34 @@ export default function VisitRecordPage() {
 
   const handleSave = async () => {
     setIsLoading(true)
-    // Simulate saving
-    setTimeout(() => {
+    try {
+      const response = await apiService.createVisitRecord({
+        patient_identifier: patientParam || "P-2024-001", // Use patient identifier from URL
+        visit_type: visitData.type,
+        chief_complaint: visitData.chiefComplaint,
+        symptoms: visitData.symptoms,
+        vital_signs: visitData.vitalSigns,
+        examination: visitData.examination,
+        diagnosis: visitData.diagnosis,
+        treatment: visitData.treatment,
+        medications: visitData.medications,
+        follow_up: visitData.followUp,
+        notes: visitData.notes,
+        facility_name: "Current Facility" // This should come from user's facility
+      })
+      
+      if (response.success) {
+        alert("Visit record saved successfully!")
+        // Optionally redirect back to dashboard
+        // window.location.href = '/dashboard/provider'
+      } else {
+        alert(`Error: ${response.error}`)
+      }
+    } catch (error) {
+      alert("Failed to save visit record")
+    } finally {
       setIsLoading(false)
-      // In real implementation, this would save to backend
-      alert("Visit record saved successfully!")
-    }, 2000)
+    }
   }
 
   const addMedication = () => {
@@ -156,12 +183,12 @@ export default function VisitRecordPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <Label className="text-sm font-medium">Patient Name</Label>
-                  <p className="text-lg font-semibold">{patientData.name}</p>
+                  <Label className="text-sm font-medium">Patient ID</Label>
+                  <p className="text-lg font-semibold">{patientData.id}</p>
                 </div>
                 <div>
-                  <Label className="text-sm font-medium">Patient ID</Label>
-                  <p className="text-sm text-gray-600">{patientData.id}</p>
+                  <Label className="text-sm font-medium">Patient Name</Label>
+                  <p className="text-sm text-gray-600">{patientData.name}</p>
                 </div>
                 <div>
                   <Label className="text-sm font-medium">Age</Label>

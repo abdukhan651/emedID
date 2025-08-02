@@ -1145,7 +1145,40 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
             return MedicalRecordCreateSerializer
         return MedicalRecordSerializer
     
-    @audit_data_access(data_type='medical_records', access_type='view')
+    def get_queryset(self):
+        """Get medical records with OTP validation for providers"""
+        user = self.request.user
+        otp = self.request.query_params.get('otp')
+        
+        # Patients can access their own records
+        if user.has_role('patient'):
+            return MedicalRecord.objects.filter(patient__user=user)
+        
+        # Providers need OTP validation
+        if not otp:
+            return MedicalRecord.objects.none()
+        
+        try:
+            import hashlib
+            from users.models import RecordAccessRequest
+            
+            otp_hash = hashlib.sha256(str(otp).encode()).hexdigest()
+            access_request = RecordAccessRequest.objects.get(
+                provider=user,
+                otp_hash=otp_hash,
+                is_used=False,
+                expires_at__gte=timezone.now()
+            )
+            
+            # Mark as used
+            access_request.is_used = True
+            access_request.save()
+            
+            return MedicalRecord.objects.filter(patient=access_request.patient)
+            
+        except RecordAccessRequest.DoesNotExist:
+            return MedicalRecord.objects.none()
+    
     def list(self, request, *args, **kwargs):
         """List medical records with facility filtering"""
         queryset = self.get_queryset()
@@ -1292,35 +1325,7 @@ class PatientViewSet(viewsets.ModelViewSet):
         
         return Response(dashboard_data)
 
-class MedicalRecordViewSet(viewsets.ModelViewSet):
-    """ViewSet for medical records"""
-    serializer_class = MedicalRecordSerializer
-    permission_classes = [IsAuthenticated]
-    pagination_class = PageNumberPagination
-    
-    def get_queryset(self):
-        user = self.request.user
-        otp = self.request.query_params.get('otp')
-
-        if user.has_role('patient'):
-            return MedicalRecord.objects.filter(patient__user=user)
-
-        if not otp:
-            return MedicalRecord.objects.none()
-
-        try:
-            otp_hash = hashlib.sha256(str(otp).encode()).hexdigest()
-            access_request = RecordAccessRequest.objects.get(
-                provider=user,
-                otp_hash=otp_hash,
-                is_used=False,
-                expires_at__gte=timezone.now()
-            )
-            access_request.is_used = True
-            access_request.save()
-            return MedicalRecord.objects.filter(patient=access_request.patient)
-        except RecordAccessRequest.DoesNotExist:
-            return MedicalRecord.objects.none()
+# Remove duplicate MedicalRecordViewSet - using the enhanced one above
     
     def perform_create(self, serializer):
         record = serializer.save()
