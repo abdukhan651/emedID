@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -23,133 +23,200 @@ import {
   Share,
   Lock,
   AlertTriangle,
+  Loader2,
 } from "lucide-react"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
+import { apiService } from "@/lib/apiService"
+
+interface MedicalRecord {
+  id: string;
+  record_type: string;
+  title: string;
+  description: string;
+  provider_name: string;
+  visit_date: string;
+  diagnosis?: string;
+  symptoms?: string[];
+  treatment?: string;
+  notes?: string;
+  attachments?: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+interface HealthMetric {
+  id: string;
+  metric_type: string;
+  value: string;
+  unit: string;
+  status: string;
+  measured_at: string;
+  notes?: string;
+}
 
 export default function MedicalRecordsPage() {
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedRecord, setSelectedRecord] = useState<any>(null)
+  const [selectedRecord, setSelectedRecord] = useState<MedicalRecord | null>(null)
+  const [medicalRecords, setMedicalRecords] = useState<MedicalRecord[]>([])
+  const [healthMetrics, setHealthMetrics] = useState<HealthMetric[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState("all")
 
-  const medicalHistory = [
-    {
-      id: 1,
-      date: "2024-01-15",
-      type: "consultation",
-      title: "Cardiology Consultation",
-      doctor: "Dr. Sarah Johnson",
-      hospital: "City General Hospital",
-      diagnosis: "Hypertension - Well Controlled",
-      treatment: "Continue current medication regimen",
-      notes: "Blood pressure stable at 120/80. Patient reports no side effects from current medications.",
-      medications: ["Lisinopril 10mg daily", "Amlodipine 5mg daily"],
-      vitals: {
-        bloodPressure: "120/80",
-        heartRate: "72 bpm",
-        weight: "70 kg",
-        temperature: "36.5°C",
-      },
-      followUp: "3 months",
-      status: "completed",
-    },
-    {
-      id: 2,
-      date: "2024-01-10",
-      type: "test",
-      title: "Blood Test Results",
-      doctor: "Dr. Michael Chen",
-      hospital: "Community Health Center",
-      testType: "Complete Blood Count + Lipid Panel",
-      results: {
-        hemoglobin: "14.2 g/dL (Normal)",
-        whiteBloodCells: "6,800/μL (Normal)",
-        platelets: "280,000/μL (Normal)",
-        cholesterol: "185 mg/dL (Normal)",
-        hdl: "55 mg/dL (Good)",
-        ldl: "110 mg/dL (Normal)",
-        triglycerides: "120 mg/dL (Normal)",
-      },
-      status: "reviewed",
-    },
-    {
-      id: 3,
-      date: "2024-01-05",
-      type: "prescription",
-      title: "Prescription Renewal",
-      doctor: "Dr. Sarah Johnson",
-      hospital: "City General Hospital",
-      medications: [
-        {
-          name: "Lisinopril",
-          dosage: "10mg",
-          frequency: "Once daily",
-          duration: "90 days",
-          refills: 2,
-        },
-        {
-          name: "Amlodipine",
-          dosage: "5mg",
-          frequency: "Once daily",
-          duration: "90 days",
-          refills: 2,
-        },
-      ],
-      status: "active",
-    },
-  ]
+  // Fetch medical records and health metrics on component mount
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setIsLoading(true)
+        setError(null)
+        
+        // Fetch both medical records and health metrics
+        const [recordsResponse, metricsResponse] = await Promise.all([
+          apiService.getPatientMedicalRecords(),
+          apiService.getPatientHealthMetrics()
+        ])
+        
+        if (recordsResponse.success && recordsResponse.data) {
+          // Handle paginated response - extract results array
+          const records = Array.isArray(recordsResponse.data) 
+            ? recordsResponse.data 
+            : recordsResponse.data.results || recordsResponse.data.data || [];
+          setMedicalRecords(records)
+        } else {
+          setError(recordsResponse.error || 'Failed to load medical records')
+          setMedicalRecords([]) // Ensure it's always an array
+        }
+        
+        if (metricsResponse.success && metricsResponse.data) {
+          // Handle paginated response - extract results array
+          const metrics = Array.isArray(metricsResponse.data) 
+            ? metricsResponse.data 
+            : metricsResponse.data.results || metricsResponse.data.data || [];
+          setHealthMetrics(metrics)
+        } else {
+          setHealthMetrics([]) // Ensure it's always an array
+        }
+        
+      } catch (error) {
+        console.error('Error fetching medical records:', error)
+        setError('Failed to load medical records')
+        setMedicalRecords([]) // Ensure it's always an array
+        setHealthMetrics([]) // Ensure it's always an array
+      } finally {
+        setIsLoading(false)
+      }
+    }
 
-  const allergies = [
-    { name: "Penicillin", severity: "Severe", reaction: "Anaphylaxis", dateDiscovered: "2010-03-15" },
-    { name: "Shellfish", severity: "Moderate", reaction: "Hives, swelling", dateDiscovered: "2015-07-22" },
-  ]
+    fetchData()
+  }, [])
 
-  const chronicConditions = [
-    {
-      condition: "Hypertension",
-      diagnosedDate: "2020-05-15",
-      status: "Well Controlled",
-      lastReview: "2024-01-15",
-      managingDoctor: "Dr. Sarah Johnson",
-    },
-    {
-      condition: "Type 2 Diabetes",
-      diagnosedDate: "2021-08-10",
-      status: "Controlled",
-      lastReview: "2024-01-10",
-      managingDoctor: "Dr. Michael Chen",
-    },
-  ]
+  // Filter records based on search query and active tab
+  const filteredRecords = medicalRecords.filter(record => {
+    const matchesSearch = record.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                         record.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                         record.provider_name.toLowerCase().includes(searchQuery.toLowerCase())
+    
+    const matchesTab = activeTab === "all" || record.record_type === activeTab
+    
+    return matchesSearch && matchesTab
+  })
 
-  const immunizations = [
-    { vaccine: "COVID-19", date: "2023-10-15", nextDue: "2024-10-15", status: "up-to-date" },
-    { vaccine: "Influenza", date: "2023-09-20", nextDue: "2024-09-20", status: "due-soon" },
-    { vaccine: "Tetanus", date: "2022-03-10", nextDue: "2032-03-10", status: "up-to-date" },
-    { vaccine: "Hepatitis B", date: "2020-01-15", nextDue: "N/A", status: "complete" },
-  ]
+  // Group records by type for statistics
+  const recordStats = {
+    total: medicalRecords.length,
+    consultation: medicalRecords.filter(r => r.record_type === 'consultation').length,
+    test_result: medicalRecords.filter(r => r.record_type === 'test_result').length,
+    prescription: medicalRecords.filter(r => r.record_type === 'prescription').length,
+    vaccination: medicalRecords.filter(r => r.record_type === 'vaccination').length,
+    surgery: medicalRecords.filter(r => r.record_type === 'surgery').length,
+    imaging: medicalRecords.filter(r => r.record_type === 'imaging').length,
+    lab_result: medicalRecords.filter(r => r.record_type === 'lab_result').length,
+    emergency: medicalRecords.filter(r => r.record_type === 'emergency').length,
+  }
 
   const getRecordIcon = (type: string) => {
     switch (type) {
-      case "consultation":
-        return <User className="w-5 h-5 text-blue-600" />
-      case "test":
-        return <TestTube className="w-5 h-5 text-green-600" />
-      case "prescription":
-        return <Pill className="w-5 h-5 text-purple-600" />
+      case 'consultation':
+        return User
+      case 'test_result':
+      case 'lab_result':
+        return TestTube
+      case 'prescription':
+        return Pill
+      case 'vaccination':
+        return Shield
+      case 'surgery':
+        return Heart
+      case 'imaging':
+        return Eye
+      case 'emergency':
+        return AlertTriangle
       default:
-        return <FileText className="w-5 h-5 text-gray-600" />
+        return FileText
     }
   }
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "completed":
-        return "default"
-      case "active":
-        return "secondary"
-      case "reviewed":
-        return "outline"
+      case 'completed':
+      case 'reviewed':
+        return 'default'
+      case 'pending':
+        return 'secondary'
+      case 'critical':
+        return 'destructive'
       default:
-        return "secondary"
+        return 'outline'
     }
+  }
+
+  const getRecordTypeDisplay = (type: string) => {
+    switch (type) {
+      case 'consultation':
+        return 'Consultation'
+      case 'test_result':
+        return 'Test Result'
+      case 'prescription':
+        return 'Prescription'
+      case 'vaccination':
+        return 'Vaccination'
+      case 'surgery':
+        return 'Surgery'
+      case 'imaging':
+        return 'Imaging'
+      case 'lab_result':
+        return 'Lab Result'
+      case 'emergency':
+        return 'Emergency'
+      default:
+        return type.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <Loader2 className="w-8 h-8 animate-spin mx-auto mb-4 text-blue-600" />
+          <p className="text-gray-600">Loading your medical records...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center max-w-md mx-auto p-6">
+          <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-4" />
+          <h2 className="text-xl font-semibold mb-2">Unable to Load Records</h2>
+          <p className="text-gray-600 mb-4">{error}</p>
+          <Button onClick={() => window.location.reload()}>
+            Try Again
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -163,382 +230,327 @@ export default function MedicalRecordsPage() {
 
       {/* Header */}
       <div className="bg-white shadow-sm border-b">
-        <div className="container mx-auto px-4 py-4">
+        <div className="container mx-auto px-4 py-6">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-semibold">Medical Records</h1>
-              <p className="text-gray-600">Your complete health history and documents</p>
+              <h1 className="text-2xl font-bold">Medical Records</h1>
+              <p className="text-gray-600">Your complete health history and medical information</p>
             </div>
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm">
-                <Share className="w-4 h-4 mr-2" />
-                Share Records
+                <Download className="w-4 h-4 mr-2" />
+                Export
               </Button>
               <Button variant="outline" size="sm">
-                <Download className="w-4 h-4 mr-2" />
-                Export PDF
+                <Share className="w-4 h-4 mr-2" />
+                Share
               </Button>
             </div>
           </div>
         </div>
       </div>
 
+      {/* Main Content */}
       <div className="container mx-auto px-4 py-6">
-        <Tabs defaultValue="history" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-5">
-            <TabsTrigger value="history">Medical History</TabsTrigger>
-            <TabsTrigger value="conditions">Conditions</TabsTrigger>
-            <TabsTrigger value="allergies">Allergies</TabsTrigger>
-            <TabsTrigger value="immunizations">Immunizations</TabsTrigger>
-            <TabsTrigger value="privacy">Privacy</TabsTrigger>
+        {/* Statistics Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-9 gap-4 mb-6">
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{recordStats.total}</div>
+              <p className="text-sm text-gray-600">Total Records</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{recordStats.consultation}</div>
+              <p className="text-sm text-gray-600">Consultations</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{recordStats.test_result + recordStats.lab_result}</div>
+              <p className="text-sm text-gray-600">Test Results</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{recordStats.prescription}</div>
+              <p className="text-sm text-gray-600">Prescriptions</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{recordStats.vaccination}</div>
+              <p className="text-sm text-gray-600">Vaccinations</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{recordStats.surgery}</div>
+              <p className="text-sm text-gray-600">Surgeries</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{recordStats.imaging}</div>
+              <p className="text-sm text-gray-600">Imaging</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{recordStats.emergency}</div>
+              <p className="text-sm text-gray-600">Emergency</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-2xl font-bold">{healthMetrics.length}</div>
+              <p className="text-sm text-gray-600">Health Metrics</p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Search and Filter */}
+        <div className="flex flex-col md:flex-row gap-4 mb-6">
+          <div className="flex-1">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
+              <Input
+                placeholder="Search medical records..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+          </div>
+          <Button variant="outline">
+            <Filter className="w-4 h-4 mr-2" />
+            Filter
+          </Button>
+        </div>
+
+        {/* Records Tabs */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+          <TabsList className="grid w-full grid-cols-9">
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="consultation">Consultations</TabsTrigger>
+            <TabsTrigger value="test_result">Tests</TabsTrigger>
+            <TabsTrigger value="prescription">Prescriptions</TabsTrigger>
+            <TabsTrigger value="vaccination">Vaccinations</TabsTrigger>
+            <TabsTrigger value="surgery">Surgeries</TabsTrigger>
+            <TabsTrigger value="imaging">Imaging</TabsTrigger>
+            <TabsTrigger value="lab_result">Lab Results</TabsTrigger>
+            <TabsTrigger value="emergency">Emergency</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="history" className="space-y-6">
-            <div className="flex items-center gap-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
-                <Input
-                  placeholder="Search medical records..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10"
-                />
+          <TabsContent value={activeTab} className="space-y-4">
+            {filteredRecords.length === 0 ? (
+              <Card>
+                <CardContent className="p-8 text-center">
+                  <FileText className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No records found</h3>
+                  <p className="text-gray-600">
+                    {searchQuery ? 'Try adjusting your search terms.' : 'No medical records available yet.'}
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid gap-4">
+                {filteredRecords.map((record) => {
+                  const IconComponent = getRecordIcon(record.record_type)
+                  return (
+                    <Card key={record.id} className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => setSelectedRecord(record)}>
+                      <CardContent className="p-6">
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-start gap-4">
+                            <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
+                              <IconComponent className="w-6 h-6 text-blue-600" />
+                            </div>
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 mb-2">
+                                <h3 className="font-semibold">{record.title}</h3>
+                                <Badge variant="outline">{getRecordTypeDisplay(record.record_type)}</Badge>
+                              </div>
+                              <p className="text-gray-600 mb-2">{record.description}</p>
+                              <div className="flex items-center gap-4 text-sm text-gray-500">
+                                <span className="flex items-center gap-1">
+                                  <User className="w-4 h-4" />
+                                  {record.provider_name}
+                                </span>
+                                <span className="flex items-center gap-1">
+                                  <Calendar className="w-4 h-4" />
+                                  {new Date(record.visit_date).toLocaleDateString()}
+                                </span>
+                              </div>
+                              {record.diagnosis && (
+                                <div className="mt-2">
+                                  <span className="text-sm font-medium">Diagnosis: </span>
+                                  <span className="text-sm text-gray-600">{record.diagnosis}</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Button variant="outline" size="sm">
+                              <Eye className="w-4 h-4" />
+                            </Button>
+                            <Button variant="outline" size="sm">
+                              <Download className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )
+                })}
               </div>
-              <Button variant="outline" size="sm">
-                <Filter className="w-4 h-4 mr-2" />
-                Filter
-              </Button>
-            </div>
-
-            <div className="space-y-4">
-              {medicalHistory.map((record) => (
-                <Card key={record.id} className="hover:shadow-md transition-shadow">
-                  <CardContent className="p-6">
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-start gap-4">
-                        <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center">
-                          {getRecordIcon(record.type)}
-                        </div>
-                        <div>
-                          <h3 className="font-semibold text-lg">{record.title}</h3>
-                          <p className="text-gray-600">
-                            {record.doctor} • {record.hospital}
-                          </p>
-                          <div className="flex items-center gap-2 mt-1 text-sm text-gray-500">
-                            <Calendar className="w-4 h-4" />
-                            {record.date}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={getStatusColor(record.status)}>{record.status}</Badge>
-                        <Button variant="ghost" size="sm">
-                          <Eye className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    {record.type === "consultation" && (
-                      <div className="space-y-3">
-                        <div>
-                          <h4 className="font-medium text-sm mb-1">Diagnosis</h4>
-                          <p className="text-sm text-gray-600">{record.diagnosis}</p>
-                        </div>
-                        <div>
-                          <h4 className="font-medium text-sm mb-1">Treatment</h4>
-                          <p className="text-sm text-gray-600">{record.treatment}</p>
-                        </div>
-                        {record.vitals && (
-                          <div>
-                            <h4 className="font-medium text-sm mb-2">Vital Signs</h4>
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                              <div>
-                                <span className="text-gray-500">BP:</span> {record.vitals.bloodPressure}
-                              </div>
-                              <div>
-                                <span className="text-gray-500">HR:</span> {record.vitals.heartRate}
-                              </div>
-                              <div>
-                                <span className="text-gray-500">Weight:</span> {record.vitals.weight}
-                              </div>
-                              <div>
-                                <span className="text-gray-500">Temp:</span> {record.vitals.temperature}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                        {record.medications && (
-                          <div>
-                            <h4 className="font-medium text-sm mb-2">Medications</h4>
-                            <div className="flex flex-wrap gap-2">
-                              {record.medications.map((med, index) => (
-                                <Badge key={index} variant="outline">
-                                  {med}
-                                </Badge>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {record.type === "test" && record.results && (
-                      <div>
-                        <h4 className="font-medium text-sm mb-2">Test Results</h4>
-                        <div className="grid md:grid-cols-2 gap-4 text-sm">
-                          {Object.entries(record.results).map(([key, value]) => (
-                            <div key={key} className="flex justify-between">
-                              <span className="text-gray-600 capitalize">{key.replace(/([A-Z])/g, " $1")}:</span>
-                              <span className="font-medium">{value}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {record.type === "prescription" && record.medications && (
-                      <div>
-                        <h4 className="font-medium text-sm mb-2">Prescribed Medications</h4>
-                        <div className="space-y-2">
-                          {record.medications.map((med: any, index: number) => (
-                            <div key={index} className="p-3 border rounded-lg">
-                              <div className="flex justify-between items-start">
-                                <div>
-                                  <h5 className="font-medium">
-                                    {med.name} {med.dosage}
-                                  </h5>
-                                  <p className="text-sm text-gray-600">{med.frequency}</p>
-                                </div>
-                                <div className="text-right text-sm">
-                                  <p className="text-gray-500">{med.duration}</p>
-                                  <p className="text-gray-500">{med.refills} refills left</p>
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-2 mt-4 pt-4 border-t">
-                      <Button size="sm" variant="outline">
-                        <Download className="w-4 h-4 mr-2" />
-                        Download
-                      </Button>
-                      <Button size="sm" variant="outline">
-                        <Share className="w-4 h-4 mr-2" />
-                        Share
-                      </Button>
-                      {record.followUp && (
-                        <Badge variant="outline" className="ml-auto">
-                          Follow-up: {record.followUp}
-                        </Badge>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </TabsContent>
-
-          <TabsContent value="conditions" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Heart className="w-5 h-5" />
-                  Chronic Conditions
-                </CardTitle>
-                <CardDescription>Long-term health conditions requiring ongoing management</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {chronicConditions.map((condition, index) => (
-                    <div key={index} className="p-4 border rounded-lg">
-                      <div className="flex items-start justify-between mb-2">
-                        <h3 className="font-semibold text-lg">{condition.condition}</h3>
-                        <Badge variant={condition.status === "Well Controlled" ? "default" : "secondary"}>
-                          {condition.status}
-                        </Badge>
-                      </div>
-                      <div className="grid md:grid-cols-3 gap-4 text-sm text-gray-600">
-                        <div>
-                          <span className="font-medium">Diagnosed:</span> {condition.diagnosedDate}
-                        </div>
-                        <div>
-                          <span className="font-medium">Last Review:</span> {condition.lastReview}
-                        </div>
-                        <div>
-                          <span className="font-medium">Managing Doctor:</span> {condition.managingDoctor}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="allergies" className="space-y-6">
-            <Alert className="border-red-200 bg-red-50">
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>
-                <strong>Important:</strong> Always inform healthcare providers about your allergies before any treatment
-                or medication.
-              </AlertDescription>
-            </Alert>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Shield className="w-5 h-5" />
-                  Known Allergies
-                </CardTitle>
-                <CardDescription>Documented allergic reactions and sensitivities</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {allergies.map((allergy, index) => (
-                    <div key={index} className="p-4 border-2 border-red-200 rounded-lg bg-red-50">
-                      <div className="flex items-start justify-between mb-2">
-                        <h3 className="font-semibold text-lg text-red-900">{allergy.name}</h3>
-                        <Badge variant="destructive">{allergy.severity}</Badge>
-                      </div>
-                      <div className="space-y-1 text-sm">
-                        <p>
-                          <span className="font-medium text-red-800">Reaction:</span> {allergy.reaction}
-                        </p>
-                        <p>
-                          <span className="font-medium text-red-800">Discovered:</span> {allergy.dateDiscovered}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="immunizations" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Shield className="w-5 h-5" />
-                  Immunization Record
-                </CardTitle>
-                <CardDescription>Your vaccination history and upcoming due dates</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {immunizations.map((vaccine, index) => (
-                    <div key={index} className="flex items-center justify-between p-4 border rounded-lg">
-                      <div>
-                        <h3 className="font-semibold">{vaccine.vaccine}</h3>
-                        <p className="text-sm text-gray-600">Last dose: {vaccine.date}</p>
-                        {vaccine.nextDue !== "N/A" && (
-                          <p className="text-sm text-gray-600">Next due: {vaccine.nextDue}</p>
-                        )}
-                      </div>
-                      <Badge
-                        variant={
-                          vaccine.status === "up-to-date"
-                            ? "default"
-                            : vaccine.status === "due-soon"
-                              ? "destructive"
-                              : "secondary"
-                        }
-                      >
-                        {vaccine.status}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="privacy" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Lock className="w-5 h-5" />
-                  Privacy & Access Control
-                </CardTitle>
-                <CardDescription>Manage who can access your medical records</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="font-semibold mb-3">Current Access Permissions</h3>
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div>
-                          <h4 className="font-medium">Dr. Sarah Johnson</h4>
-                          <p className="text-sm text-gray-600">Cardiology - City General Hospital</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="default">Full Access</Badge>
-                          <Button size="sm" variant="outline">
-                            Revoke
-                          </Button>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div>
-                          <h4 className="font-medium">Dr. Michael Chen</h4>
-                          <p className="text-sm text-gray-600">General Practice - Community Health Center</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="secondary">Limited Access</Badge>
-                          <Button size="sm" variant="outline">
-                            Modify
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="font-semibold mb-3">Emergency Access</h3>
-                    <div className="p-4 border rounded-lg">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="font-medium">Allow emergency access to critical information</span>
-                        <Badge variant="default">Enabled</Badge>
-                      </div>
-                      <p className="text-sm text-gray-600 mb-3">
-                        In emergency situations, healthcare providers can access your allergies, chronic conditions, and
-                        current medications.
-                      </p>
-                      <Button size="sm" variant="outline">
-                        Configure Emergency Access
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="font-semibold mb-3">Data Sharing Preferences</h3>
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div>
-                          <h4 className="font-medium">Research Participation</h4>
-                          <p className="text-sm text-gray-600">Allow anonymized data for medical research</p>
-                        </div>
-                        <Badge variant="secondary">Disabled</Badge>
-                      </div>
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div>
-                          <h4 className="font-medium">Health Analytics</h4>
-                          <p className="text-sm text-gray-600">Share data for population health insights</p>
-                        </div>
-                        <Badge variant="default">Enabled</Badge>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            )}
           </TabsContent>
         </Tabs>
+
+        {/* Health Metrics Section */}
+        {healthMetrics.length > 0 && (
+          <Card className="mt-8">
+            <CardHeader>
+              <CardTitle>Recent Health Metrics</CardTitle>
+              <CardDescription>Your latest health measurements and vital signs</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {healthMetrics.slice(0, 6).map((metric) => (
+                  <div key={metric.id} className="p-4 border rounded-lg">
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="font-medium capitalize">{metric.metric_type.replace('_', ' ')}</h4>
+                      <Badge variant={metric.status === 'normal' ? 'default' : 'destructive'}>
+                        {metric.status}
+                      </Badge>
+                    </div>
+                    <p className="text-2xl font-bold">{metric.value} {metric.unit}</p>
+                    <p className="text-sm text-gray-600">
+                      {new Date(metric.measured_at).toLocaleDateString()}
+                    </p>
+                    {metric.notes && (
+                      <p className="text-sm text-gray-500 mt-1">{metric.notes}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
+
+      {/* Record Detail Modal */}
+      {selectedRecord && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-xl font-semibold">{selectedRecord.title}</h2>
+                <Button variant="outline" size="sm" onClick={() => setSelectedRecord(null)}>
+                  ×
+                </Button>
+              </div>
+              
+              <div className="space-y-4">
+                <div>
+                  <h3 className="font-medium mb-2">Record Details</h3>
+                  <div className="grid grid-cols-2 gap-4 text-sm">
+                    <div>
+                      <span className="text-gray-600">Type: </span>
+                      <Badge variant="outline">{getRecordTypeDisplay(selectedRecord.record_type)}</Badge>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">Provider: </span>
+                      <span>{selectedRecord.provider_name}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">Date: </span>
+                      <span>{new Date(selectedRecord.visit_date).toLocaleDateString()}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">Created: </span>
+                      <span>{new Date(selectedRecord.created_at).toLocaleDateString()}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="font-medium mb-2">Description</h3>
+                  <p className="text-gray-700">{selectedRecord.description}</p>
+                </div>
+
+                {selectedRecord.diagnosis && (
+                  <div>
+                    <h3 className="font-medium mb-2">Diagnosis</h3>
+                    <p className="text-gray-700">{selectedRecord.diagnosis}</p>
+                  </div>
+                )}
+
+                {selectedRecord.symptoms && (
+                  (Array.isArray(selectedRecord.symptoms) && selectedRecord.symptoms.length > 0) ||
+                  (typeof selectedRecord.symptoms === 'string' && selectedRecord.symptoms.trim() !== '')
+                ) && (
+                  <div>
+                    <h3 className="font-medium mb-2">Symptoms</h3>
+                    <ul className="list-disc list-inside text-gray-700">
+                      {Array.isArray(selectedRecord.symptoms) 
+                        ? selectedRecord.symptoms.map((symptom, index) => (
+                            <li key={index}>{symptom}</li>
+                          ))
+                        : typeof selectedRecord.symptoms === 'string'
+                        ? selectedRecord.symptoms.split(',').map((symptom, index) => (
+                            <li key={index}>{symptom.trim()}</li>
+                          ))
+                        : null
+                      }
+                    </ul>
+                  </div>
+                )}
+
+                {selectedRecord.treatment && (
+                  <div>
+                    <h3 className="font-medium mb-2">Treatment</h3>
+                    <p className="text-gray-700">{selectedRecord.treatment}</p>
+                  </div>
+                )}
+
+                {selectedRecord.notes && (
+                  <div>
+                    <h3 className="font-medium mb-2">Notes</h3>
+                    <p className="text-gray-700">{selectedRecord.notes}</p>
+                  </div>
+                )}
+
+                {selectedRecord.attachments && selectedRecord.attachments.length > 0 && (
+                  <div>
+                    <h3 className="font-medium mb-2">Attachments</h3>
+                    <div className="space-y-2">
+                      {selectedRecord.attachments.map((attachment, index) => (
+                        <Button key={index} variant="outline" size="sm" className="w-full justify-start">
+                          <FileText className="w-4 h-4 mr-2" />
+                          {attachment}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-2 mt-6">
+                <Button className="flex-1">
+                  <Download className="w-4 h-4 mr-2" />
+                  Download Record
+                </Button>
+                <Button variant="outline" className="flex-1">
+                  <Share className="w-4 h-4 mr-2" />
+                  Share Record
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

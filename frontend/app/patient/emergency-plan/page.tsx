@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -11,6 +11,8 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Breadcrumb } from "@/components/ui/breadcrumb"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Shield,
   Phone,
@@ -31,104 +33,355 @@ import {
   TrendingUp,
   TrendingDown,
   Minus,
+  Loader2,
+  X,
 } from "lucide-react"
 import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
+import { apiService } from "@/lib/api"
+import { toast } from "@/hooks/use-toast"
+
+interface EmergencyContact {
+  id: string;
+  name: string;
+  relationship: string;
+  phone_number: string;
+  email: string;
+  address?: string;
+  is_primary: boolean;
+  can_access_medical_info: boolean;
+}
+
+interface EmergencyPlan {
+  id: string;
+  blood_type: string;
+  allergies: string[];
+  chronic_conditions: string[];
+  emergency_instructions: string;
+  do_not_resuscitate: boolean;
+  organ_donor: boolean;
+  current_medications: string[];
+  recent_surgeries: string[];
+}
+
+interface EmergencyPlanFormData {
+  blood_type: string;
+  allergies: string[];
+  chronic_conditions: string[];
+  emergency_instructions: string;
+  do_not_resuscitate: boolean;
+  organ_donor: boolean;
+  current_medications: string[];
+  recent_surgeries: string[];
+}
 
 export default function EmergencyPlanPage() {
   const [isEditing, setIsEditing] = useState(false)
   const [showQR, setShowQR] = useState(false)
+  const [emergencyPlan, setEmergencyPlan] = useState<EmergencyPlan | null>(null)
+  const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+  
+  // Form states
+  const [formData, setFormData] = useState<EmergencyPlanFormData>({
+    blood_type: '',
+    allergies: [],
+    chronic_conditions: [],
+    emergency_instructions: '',
+    do_not_resuscitate: false,
+    organ_donor: false,
+    current_medications: [],
+    recent_surgeries: []
+  })
+  
+  // Contact dialog states
+  const [showContactDialog, setShowContactDialog] = useState(false)
+  const [editingContact, setEditingContact] = useState<EmergencyContact | null>(null)
+  const [contactForm, setContactForm] = useState({
+    name: '',
+    relationship: '',
+    phone_number: '',
+    email: '',
+    address: '',
+    is_primary: false,
+    can_access_medical_info: false
+  })
 
-  const emergencyContacts = [
-    {
-      id: 1,
-      name: "Dr. Sarah Johnson",
-      relationship: "Primary Care Physician",
-      phone: "+251 911 123 456",
-      email: "dr.johnson@cityhospital.et",
-      isEmergency: true,
-    },
-    {
-      id: 2,
-      name: "Alemayehu Bekele",
-      relationship: "Spouse",
-      phone: "+251 922 234 567",
-      email: "alemu.bekele@email.com",
-      isEmergency: true,
-    },
-    {
-      id: 3,
-      name: "Dr. Michael Chen",
-      relationship: "Cardiologist",
-      phone: "+251 933 345 678",
-      email: "dr.chen@cardiology.et",
-      isEmergency: false,
-    },
-  ]
+  // Fetch emergency plan data on component mount
+  useEffect(() => {
+    fetchEmergencyData()
+  }, [])
 
-  const medicalConditions = [
-    {
-      id: 1,
-      condition: "Type 2 Diabetes",
-      severity: "moderate",
-      medications: ["Metformin 500mg", "Glimepiride 1mg"],
-      notes: "Monitor blood sugar daily. Take medications with meals.",
-    },
-    {
-      id: 2,
-      condition: "Hypertension",
-      severity: "mild",
-      medications: ["Amlodipine 5mg"],
-      notes: "Check blood pressure weekly. Low sodium diet recommended.",
-    },
-    {
-      id: 3,
-      condition: "Asthma",
-      severity: "mild",
-      medications: ["Albuterol inhaler"],
-      notes: "Use inhaler as needed. Avoid triggers like dust and smoke.",
-    },
-  ]
-
-  const allergies = [
-    { id: 1, allergen: "Penicillin", reaction: "Rash, difficulty breathing", severity: "severe" },
-    { id: 2, allergen: "Peanuts", reaction: "Swelling, hives", severity: "moderate" },
-    { id: 3, allergen: "Latex", reaction: "Skin irritation", severity: "mild" },
-  ]
-
-  const emergencyPreferences = {
-    preferredHospital: "City General Hospital",
-    preferredLanguage: "Amharic",
-    bloodType: "O+",
-    organDonor: true,
-    dnrOrder: false,
-    advanceDirective: true,
-  }
-
-  const getSeverityColor = (severity: string) => {
-    switch (severity) {
-      case "severe":
-        return "destructive"
-      case "moderate":
-        return "secondary"
-      case "mild":
-        return "default"
-      default:
-        return "outline"
+  const fetchEmergencyData = async () => {
+    try {
+      setIsLoading(true)
+      setError(null)
+      
+      // Fetch emergency plan
+      const planResponse = await apiService.getPatientEmergencyPlan()
+      console.log('Emergency plan response:', planResponse) // Debug log
+      
+      if (planResponse.success && planResponse.data) {
+        const planData = Array.isArray(planResponse.data) 
+          ? planResponse.data[0] 
+          : (planResponse.data as any).results?.[0] || (planResponse.data as any).data?.[0] || planResponse.data;
+        
+        console.log('Emergency plan data:', planData) // Debug log
+        
+        if (planData) {
+          setEmergencyPlan(planData)
+          setFormData({
+            blood_type: planData.blood_type || '',
+            allergies: planData.allergies || [],
+            chronic_conditions: planData.chronic_conditions || [],
+            emergency_instructions: planData.emergency_instructions || '',
+            do_not_resuscitate: planData.do_not_resuscitate || false,
+            organ_donor: planData.organ_donor || false,
+            current_medications: planData.current_medications || [],
+            recent_surgeries: planData.recent_surgeries || []
+          })
+        }
+      } else {
+        console.log('No existing emergency plan found, will create new one') // Debug log
+        // Create default emergency plan if none exists
+        setFormData({
+          blood_type: '',
+          allergies: [],
+          chronic_conditions: [],
+          emergency_instructions: '',
+          do_not_resuscitate: false,
+          organ_donor: false,
+          current_medications: [],
+          recent_surgeries: []
+        })
+      }
+      
+      // Fetch emergency contacts
+      const contactsResponse = await apiService.getPatientEmergencyContacts()
+      console.log('Emergency contacts response:', contactsResponse) // Debug log
+      
+      if (contactsResponse.success && contactsResponse.data) {
+        const contacts = Array.isArray(contactsResponse.data) 
+          ? contactsResponse.data 
+          : (contactsResponse.data as any).results || (contactsResponse.data as any).data || [];
+        setEmergencyContacts(contacts)
+      }
+      
+    } catch (error) {
+      console.error('Error fetching emergency plan:', error)
+      setError('Failed to load emergency plan')
+    } finally {
+      setIsLoading(false)
     }
   }
 
-  const getSeverityIcon = (severity: string) => {
-    switch (severity) {
-      case "severe":
-        return <AlertTriangle className="w-4 h-4 text-red-600" />
-      case "moderate":
-        return <TrendingDown className="w-4 h-4 text-yellow-600" />
-      case "mild":
-        return <CheckCircle className="w-4 h-4 text-green-600" />
-      default:
-        return <Info className="w-4 h-4 text-gray-600" />
+  const handleSaveEmergencyPlan = async () => {
+    try {
+      setIsSaving(true)
+      
+      console.log('Saving emergency plan with data:', formData) // Debug log
+      
+      let response
+      if (emergencyPlan && emergencyPlan.id && emergencyPlan.id !== '') {
+        // Ensure the ID is a valid number
+        const planId = parseInt(emergencyPlan.id.toString())
+        if (isNaN(planId)) {
+          console.log('Invalid plan ID, creating new plan') // Debug log
+          response = await apiService.createEmergencyPlan(formData)
+        } else {
+          console.log('Updating emergency plan with ID:', planId) // Debug log
+          response = await apiService.updateEmergencyPlan(planId, formData)
+        }
+      } else {
+        console.log('Creating new emergency plan') // Debug log
+        response = await apiService.createEmergencyPlan(formData)
+      }
+      
+      console.log('Save response:', response) // Debug log
+      
+      if (response.success) {
+        toast({
+          title: "Success",
+          description: "Emergency plan saved successfully",
+        })
+        setIsEditing(false)
+        await fetchEmergencyData() // Refresh data
+      } else {
+        console.error('API Error:', response) // Debug log
+        toast({
+          title: "Error",
+          description: response.error || "Failed to save emergency plan",
+          variant: "destructive",
+        })
+      }
+    } catch (error) {
+      console.error('Error saving emergency plan:', error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to save emergency plan",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSaving(false)
     }
+  }
+
+  const handleSaveContact = async () => {
+    try {
+      setIsSaving(true)
+      
+      let response
+      if (editingContact && editingContact.id) {
+        // Ensure the ID is a valid number
+        const contactId = parseInt(editingContact.id.toString())
+        if (isNaN(contactId)) {
+          throw new Error('Invalid contact ID')
+        }
+        response = await apiService.updateEmergencyContact(contactId, contactForm)
+      } else {
+        response = await apiService.createEmergencyContact(contactForm)
+      }
+      
+      if (response.success) {
+        toast({
+          title: "Success",
+          description: `Emergency contact ${editingContact ? 'updated' : 'added'} successfully`,
+        })
+        setShowContactDialog(false)
+        setEditingContact(null)
+        setContactForm({
+          name: '',
+          relationship: '',
+          phone_number: '',
+          email: '',
+          address: '',
+          is_primary: false,
+          can_access_medical_info: false
+        })
+        await fetchEmergencyData() // Refresh data
+      } else {
+        toast({
+          title: "Error",
+          description: response.error || "Failed to save contact",
+          variant: "destructive",
+        })
+      }
+    } catch (error) {
+      console.error('Error saving contact:', error)
+      toast({
+        title: "Error",
+        description: "Failed to save contact",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleDeleteContact = async (contactId: string) => {
+    if (!confirm('Are you sure you want to delete this contact?')) return
+    
+    try {
+      // Ensure the ID is a valid number
+      const id = parseInt(contactId.toString())
+      if (isNaN(id)) {
+        throw new Error('Invalid contact ID')
+      }
+      
+      const response = await apiService.deleteEmergencyContact(id)
+      
+      if (response.success) {
+        toast({
+          title: "Success",
+          description: "Contact deleted successfully",
+        })
+        await fetchEmergencyData() // Refresh data
+      } else {
+        toast({
+          title: "Error",
+          description: response.error || "Failed to delete contact",
+          variant: "destructive",
+        })
+      }
+    } catch (error) {
+      console.error('Error deleting contact:', error)
+      toast({
+        title: "Error",
+        description: "Failed to delete contact",
+        variant: "destructive",
+      })
+    }
+  }
+
+  const openContactDialog = (contact?: EmergencyContact) => {
+    if (contact) {
+      setEditingContact(contact)
+      setContactForm({
+        name: contact.name,
+        relationship: contact.relationship,
+        phone_number: contact.phone_number,
+        email: contact.email,
+        address: contact.address || '',
+        is_primary: contact.is_primary,
+        can_access_medical_info: contact.can_access_medical_info
+      })
+    } else {
+      setEditingContact(null)
+      setContactForm({
+        name: '',
+        relationship: '',
+        phone_number: '',
+        email: '',
+        address: '',
+        is_primary: false,
+        can_access_medical_info: false
+      })
+    }
+    setShowContactDialog(true)
+  }
+
+  const addArrayItem = (field: keyof EmergencyPlanFormData, value: string) => {
+    if (value.trim()) {
+      setFormData(prev => ({
+        ...prev,
+        [field]: [...(prev[field] as string[]), value.trim()]
+      }))
+    }
+  }
+
+  const removeArrayItem = (field: keyof EmergencyPlanFormData, index: number) => {
+    setFormData(prev => ({
+      ...prev,
+      [field]: (prev[field] as string[]).filter((_, i) => i !== index)
+    }))
+  }
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <Loader2 className="w-8 h-8 animate-spin mx-auto mb-4 text-blue-600" />
+          <p className="text-gray-600">Loading your emergency plan...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center max-w-md mx-auto p-6">
+          <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-4" />
+          <h2 className="text-xl font-semibold mb-2">Unable to Load Emergency Plan</h2>
+          <p className="text-gray-600 mb-4">{error}</p>
+          <Button onClick={fetchEmergencyData}>
+            Try Again
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -165,19 +418,31 @@ export default function EmergencyPlanPage() {
                 <Download className="w-4 h-4 mr-2" />
                 Export Plan
               </Button>
-              <Button onClick={() => setIsEditing(!isEditing)}>
-                {isEditing ? (
-                  <>
-                    <Save className="w-4 h-4 mr-2" />
-                    Save Changes
-                  </>
-                ) : (
-                  <>
-                    <Edit className="w-4 h-4 mr-2" />
-                    Edit Plan
-                  </>
-                )}
-              </Button>
+              {isEditing ? (
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => setIsEditing(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSaveEmergencyPlan} disabled={isSaving}>
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Saving...
+                      </>
+                    ) : (
+                      <>
+                        <Save className="w-4 h-4 mr-2" />
+                        Save Changes
+                      </>
+                    )}
+                  </Button>
+                </div>
+              ) : (
+                <Button onClick={() => setIsEditing(true)}>
+                  <Edit className="w-4 h-4 mr-2" />
+                  Edit Plan
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -198,43 +463,33 @@ export default function EmergencyPlanPage() {
               <AlertTriangle className="h-4 w-4 text-red-600" />
               <AlertDescription className="text-red-800">
                 <strong>Emergency Information:</strong> This information is accessible to emergency personnel 
-                when needed. Keep it updated and accurate.
+                and healthcare providers in case of emergency situations.
               </AlertDescription>
             </Alert>
 
-            {/* Quick Summary */}
-            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Quick Info Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <Card>
                 <CardContent className="p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <Phone className="w-5 h-5 text-blue-600" />
-                    <h3 className="font-semibold">Emergency Contacts</h3>
+                    <Heart className="w-5 h-5 text-red-600" />
+                    <h3 className="font-semibold">Blood Type</h3>
                   </div>
-                  <p className="text-2xl font-bold text-blue-600">
-                    {emergencyContacts.filter(c => c.isEmergency).length}
+                  <p className="text-2xl font-bold text-red-600">
+                    {emergencyPlan?.blood_type || formData.blood_type || 'Not specified'}
                   </p>
-                  <p className="text-sm text-gray-600">Primary contacts</p>
                 </CardContent>
               </Card>
 
               <Card>
                 <CardContent className="p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <Stethoscope className="w-5 h-5 text-green-600" />
-                    <h3 className="font-semibold">Medical Conditions</h3>
-                  </div>
-                  <p className="text-2xl font-bold text-green-600">{medicalConditions.length}</p>
-                  <p className="text-sm text-gray-600">Active conditions</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <AlertTriangle className="w-5 h-5 text-red-600" />
+                    <AlertTriangle className="w-5 h-5 text-orange-600" />
                     <h3 className="font-semibold">Allergies</h3>
                   </div>
-                  <p className="text-2xl font-bold text-red-600">{allergies.length}</p>
+                  <p className="text-2xl font-bold text-orange-600">
+                    {(emergencyPlan?.allergies || formData.allergies).length}
+                  </p>
                   <p className="text-sm text-gray-600">Known allergies</p>
                 </CardContent>
               </Card>
@@ -242,59 +497,130 @@ export default function EmergencyPlanPage() {
               <Card>
                 <CardContent className="p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <Heart className="w-5 h-5 text-purple-600" />
-                    <h3 className="font-semibold">Blood Type</h3>
+                    <Stethoscope className="w-5 h-5 text-blue-600" />
+                    <h3 className="font-semibold">Conditions</h3>
                   </div>
-                  <p className="text-2xl font-bold text-purple-600">{emergencyPreferences.bloodType}</p>
-                  <p className="text-sm text-gray-600">Blood group</p>
+                  <p className="text-2xl font-bold text-blue-600">
+                    {(emergencyPlan?.chronic_conditions || formData.chronic_conditions).length}
+                  </p>
+                  <p className="text-sm text-gray-600">Chronic conditions</p>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Phone className="w-5 h-5 text-green-600" />
+                    <h3 className="font-semibold">Contacts</h3>
+                  </div>
+                  <p className="text-2xl font-bold text-green-600">
+                    {emergencyContacts.length}
+                  </p>
+                  <p className="text-sm text-gray-600">Emergency contacts</p>
                 </CardContent>
               </Card>
             </div>
 
-            {/* Recent Updates */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Recent Updates</CardTitle>
-                <CardDescription>Latest changes to your emergency plan</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg">
-                    <CheckCircle className="w-5 h-5 text-green-600" />
-                    <div>
-                      <p className="font-medium">Emergency plan updated</p>
-                      <p className="text-sm text-gray-600">2 days ago</p>
-                    </div>
+            {/* Emergency Instructions */}
+            {isEditing ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <AlertTriangle className="w-5 h-5 text-red-600" />
+                    Emergency Instructions
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Textarea
+                    placeholder="Enter emergency instructions..."
+                    value={formData.emergency_instructions}
+                    onChange={(e) => setFormData(prev => ({ ...prev, emergency_instructions: e.target.value }))}
+                    rows={4}
+                  />
+                </CardContent>
+              </Card>
+            ) : (
+              (emergencyPlan?.emergency_instructions || formData.emergency_instructions) && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <AlertTriangle className="w-5 h-5 text-red-600" />
+                      Emergency Instructions
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-gray-700">{emergencyPlan?.emergency_instructions || formData.emergency_instructions}</p>
+                  </CardContent>
+                </Card>
+              )
+            )}
+
+            {/* Current Medications */}
+            {(emergencyPlan?.current_medications || formData.current_medications).length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Pill className="w-5 h-5 text-purple-600" />
+                    Current Medications
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {(emergencyPlan?.current_medications || formData.current_medications).map((medication, index) => (
+                      <div key={index} className="flex items-center gap-2 p-2 bg-gray-50 rounded">
+                        <Pill className="w-4 h-4 text-purple-600" />
+                        <span>{medication}</span>
+                        {isEditing && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeArrayItem('current_medications', index)}
+                          >
+                            <X className="w-4 h-4" />
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                    {isEditing && (
+                      <div className="flex gap-2">
+                        <Input
+                          placeholder="Add medication..."
+                          onKeyPress={(e) => {
+                            if (e.key === 'Enter') {
+                              addArrayItem('current_medications', e.currentTarget.value)
+                              e.currentTarget.value = ''
+                            }
+                          }}
+                        />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={(e) => {
+                            const input = e.currentTarget.previousElementSibling as HTMLInputElement
+                            addArrayItem('current_medications', input.value)
+                            input.value = ''
+                          }}
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-3 p-3 bg-blue-50 rounded-lg">
-                    <User className="w-5 h-5 text-blue-600" />
-                    <div>
-                      <p className="font-medium">New emergency contact added</p>
-                      <p className="text-sm text-gray-600">1 week ago</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3 p-3 bg-yellow-50 rounded-lg">
-                    <Pill className="w-5 h-5 text-yellow-600" />
-                    <div>
-                      <p className="font-medium">Medication list updated</p>
-                      <p className="text-sm text-gray-600">2 weeks ago</p>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
 
           <TabsContent value="contacts" className="space-y-6">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-semibold">Emergency Contacts</h2>
-              <Button size="sm">
+              <Button size="sm" onClick={() => openContactDialog()}>
                 <Plus className="w-4 h-4 mr-2" />
                 Add Contact
               </Button>
             </div>
 
-            <div className="space-y-4">
+            <div className="grid gap-4">
               {emergencyContacts.map((contact) => (
                 <Card key={contact.id}>
                   <CardContent className="p-6">
@@ -303,20 +629,21 @@ export default function EmergencyPlanPage() {
                         <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
                           <User className="w-6 h-6 text-blue-600" />
                         </div>
-                        <div>
-                          <div className="flex items-center gap-2 mb-1">
-                            <h3 className="font-semibold text-lg">{contact.name}</h3>
-                            {contact.isEmergency && (
-                              <Badge variant="destructive" className="text-xs">
-                                Emergency
-                              </Badge>
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <h3 className="font-semibold">{contact.name}</h3>
+                            {contact.is_primary && (
+                              <Badge variant="default">Primary</Badge>
+                            )}
+                            {contact.can_access_medical_info && (
+                              <Badge variant="secondary">Medical Access</Badge>
                             )}
                           </div>
                           <p className="text-gray-600 mb-2">{contact.relationship}</p>
                           <div className="space-y-1 text-sm">
                             <p className="flex items-center gap-2">
                               <Phone className="w-4 h-4" />
-                              {contact.phone}
+                              {contact.phone_number}
                             </p>
                             <p className="flex items-center gap-2">
                               <User className="w-4 h-4" />
@@ -326,10 +653,10 @@ export default function EmergencyPlanPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Button variant="ghost" size="sm">
+                        <Button variant="outline" size="sm" onClick={() => openContactDialog(contact)}>
                           <Edit className="w-4 h-4" />
                         </Button>
-                        <Button variant="ghost" size="sm">
+                        <Button variant="outline" size="sm" onClick={() => handleDeleteContact(contact.id)}>
                           <Trash2 className="w-4 h-4" />
                         </Button>
                       </div>
@@ -338,178 +665,344 @@ export default function EmergencyPlanPage() {
                 </Card>
               ))}
             </div>
+
+            {/* Contact Dialog */}
+            <Dialog open={showContactDialog} onOpenChange={setShowContactDialog}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>
+                    {editingContact ? 'Edit Contact' : 'Add Emergency Contact'}
+                  </DialogTitle>
+                  <DialogDescription>
+                    Add or update emergency contact information.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4">
+                  <div>
+                    <Label htmlFor="contact-name">Name</Label>
+                    <Input
+                      id="contact-name"
+                      value={contactForm.name}
+                      onChange={(e) => setContactForm(prev => ({ ...prev, name: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="contact-relationship">Relationship</Label>
+                    <Input
+                      id="contact-relationship"
+                      value={contactForm.relationship}
+                      onChange={(e) => setContactForm(prev => ({ ...prev, relationship: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="contact-phone">Phone Number</Label>
+                    <Input
+                      id="contact-phone"
+                      value={contactForm.phone_number}
+                      onChange={(e) => setContactForm(prev => ({ ...prev, phone_number: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="contact-email">Email</Label>
+                    <Input
+                      id="contact-email"
+                      type="email"
+                      value={contactForm.email}
+                      onChange={(e) => setContactForm(prev => ({ ...prev, email: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="contact-address">Address</Label>
+                    <Textarea
+                      id="contact-address"
+                      value={contactForm.address}
+                      onChange={(e) => setContactForm(prev => ({ ...prev, address: e.target.value }))}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <Switch
+                        id="primary-contact"
+                        checked={contactForm.is_primary}
+                        onCheckedChange={(checked) => setContactForm(prev => ({ ...prev, is_primary: checked }))}
+                      />
+                      <Label htmlFor="primary-contact">Primary Contact</Label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Switch
+                        id="medical-access"
+                        checked={contactForm.can_access_medical_info}
+                        onCheckedChange={(checked) => setContactForm(prev => ({ ...prev, can_access_medical_info: checked }))}
+                      />
+                      <Label htmlFor="medical-access">Medical Access</Label>
+                    </div>
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setShowContactDialog(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSaveContact} disabled={isSaving}>
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Saving...
+                      </>
+                    ) : (
+                      'Save Contact'
+                    )}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </TabsContent>
 
           <TabsContent value="medical" className="space-y-6">
-            {/* Medical Conditions */}
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold">Medical Conditions</h2>
-                <Button size="sm">
-                  <Plus className="w-4 h-4 mr-2" />
-                  Add Condition
-                </Button>
-              </div>
-
-              <div className="space-y-4">
-                {medicalConditions.map((condition) => (
-                  <Card key={condition.id}>
-                    <CardContent className="p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center">
-                            <Stethoscope className="w-5 h-5 text-red-600" />
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2 mb-1">
-                              <h3 className="font-semibold">{condition.condition}</h3>
-                              <Badge variant={getSeverityColor(condition.severity)}>
-                                {getSeverityIcon(condition.severity)}
-                                {condition.severity}
-                              </Badge>
-                            </div>
-                            <p className="text-sm text-gray-600">{condition.notes}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Button variant="ghost" size="sm">
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm">
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <h4 className="font-medium text-sm">Medications:</h4>
-                        <div className="flex flex-wrap gap-2">
-                          {condition.medications.map((med, index) => (
-                            <Badge key={index} variant="outline" className="text-xs">
-                              <Pill className="w-3 h-3 mr-1" />
-                              {med}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            </div>
+            {/* Blood Type */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Heart className="w-5 h-5 text-red-600" />
+                  Blood Type
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {isEditing ? (
+                  <Select value={formData.blood_type} onValueChange={(value) => setFormData(prev => ({ ...prev, blood_type: value }))}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select blood type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="A+">A+</SelectItem>
+                      <SelectItem value="A-">A-</SelectItem>
+                      <SelectItem value="B+">B+</SelectItem>
+                      <SelectItem value="B-">B-</SelectItem>
+                      <SelectItem value="AB+">AB+</SelectItem>
+                      <SelectItem value="AB-">AB-</SelectItem>
+                      <SelectItem value="O+">O+</SelectItem>
+                      <SelectItem value="O-">O-</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-lg font-medium">
+                    {emergencyPlan?.blood_type || formData.blood_type || 'Not specified'}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
 
             {/* Allergies */}
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold">Allergies</h2>
-                <Button size="sm">
-                  <Plus className="w-4 h-4 mr-2" />
-                  Add Allergy
-                </Button>
-              </div>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 text-red-600" />
+                  Allergies
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  {(emergencyPlan?.allergies || formData.allergies).map((allergy, index) => (
+                    <div key={index} className="flex items-center gap-2 p-3 border border-red-200 bg-red-50 rounded">
+                      <AlertTriangle className="w-4 h-4 text-red-600" />
+                      <span className="font-medium">{allergy}</span>
+                      <Badge variant="destructive">Severe</Badge>
+                      {isEditing && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeArrayItem('allergies', index)}
+                        >
+                          <X className="w-4 h-4" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                  {isEditing && (
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="Add allergy..."
+                        onKeyPress={(e) => {
+                          if (e.key === 'Enter') {
+                            addArrayItem('allergies', e.currentTarget.value)
+                            e.currentTarget.value = ''
+                          }
+                        }}
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                          const input = e.currentTarget.previousElementSibling as HTMLInputElement
+                          addArrayItem('allergies', input.value)
+                          input.value = ''
+                        }}
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
 
-              <div className="space-y-4">
-                {allergies.map((allergy) => (
-                  <Card key={allergy.id}>
-                    <CardContent className="p-4">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-yellow-100 rounded-full flex items-center justify-center">
-                            <AlertTriangle className="w-5 h-5 text-yellow-600" />
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2 mb-1">
-                              <h3 className="font-semibold">{allergy.allergen}</h3>
-                              <Badge variant={getSeverityColor(allergy.severity)}>
-                                {allergy.severity}
-                              </Badge>
-                            </div>
-                            <p className="text-sm text-gray-600">{allergy.reaction}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Button variant="ghost" size="sm">
-                            <Edit className="w-4 h-4" />
+            {/* Chronic Conditions */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Stethoscope className="w-5 h-5 text-blue-600" />
+                  Chronic Conditions
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  {(emergencyPlan?.chronic_conditions || formData.chronic_conditions).map((condition, index) => (
+                    <div key={index} className="flex items-center gap-2 p-3 border border-blue-200 bg-blue-50 rounded">
+                      <Stethoscope className="w-4 h-4 text-blue-600" />
+                      <span className="font-medium">{condition}</span>
+                      <Badge variant="secondary">Chronic</Badge>
+                      {isEditing && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeArrayItem('chronic_conditions', index)}
+                        >
+                          <X className="w-4 h-4" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                  {isEditing && (
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="Add condition..."
+                        onKeyPress={(e) => {
+                          if (e.key === 'Enter') {
+                            addArrayItem('chronic_conditions', e.currentTarget.value)
+                            e.currentTarget.value = ''
+                          }
+                        }}
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                          const input = e.currentTarget.previousElementSibling as HTMLInputElement
+                          addArrayItem('chronic_conditions', input.value)
+                          input.value = ''
+                        }}
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Recent Surgeries */}
+            {(emergencyPlan?.recent_surgeries || formData.recent_surgeries).length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Heart className="w-5 h-5 text-purple-600" />
+                    Recent Surgeries
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {(emergencyPlan?.recent_surgeries || formData.recent_surgeries).map((surgery, index) => (
+                      <div key={index} className="flex items-center gap-2 p-3 border border-purple-200 bg-purple-50 rounded">
+                        <Heart className="w-4 h-4 text-purple-600" />
+                        <span>{surgery}</span>
+                        {isEditing && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeArrayItem('recent_surgeries', index)}
+                          >
+                            <X className="w-4 h-4" />
                           </Button>
-                          <Button variant="ghost" size="sm">
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
+                        )}
                       </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            </div>
+                    ))}
+                    {isEditing && (
+                      <div className="flex gap-2">
+                        <Input
+                          placeholder="Add surgery..."
+                          onKeyPress={(e) => {
+                            if (e.key === 'Enter') {
+                              addArrayItem('recent_surgeries', e.currentTarget.value)
+                              e.currentTarget.value = ''
+                            }
+                          }}
+                        />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={(e) => {
+                            const input = e.currentTarget.previousElementSibling as HTMLInputElement
+                            addArrayItem('recent_surgeries', input.value)
+                            input.value = ''
+                          }}
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
 
           <TabsContent value="preferences" className="space-y-6">
             <Card>
               <CardHeader>
                 <CardTitle>Emergency Preferences</CardTitle>
-                <CardDescription>Configure your emergency care preferences</CardDescription>
+                <CardDescription>
+                  Configure your emergency care preferences and advance directives
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div className="space-y-4">
-                    <div>
-                      <Label htmlFor="hospital">Preferred Hospital</Label>
-                      <Input
-                        id="hospital"
-                        value={emergencyPreferences.preferredHospital}
-                        disabled={!isEditing}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="language">Preferred Language</Label>
-                      <Input
-                        id="language"
-                        value={emergencyPreferences.preferredLanguage}
-                        disabled={!isEditing}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="bloodType">Blood Type</Label>
-                      <Input
-                        id="bloodType"
-                        value={emergencyPreferences.bloodType}
-                        disabled={!isEditing}
-                      />
-                    </div>
+                {/* Organ Donor */}
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-base font-medium">Organ Donor</Label>
+                    <p className="text-sm text-gray-600">
+                      Allow organ donation after death
+                    </p>
                   </div>
-
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Label>Organ Donor</Label>
-                        <p className="text-sm text-gray-600">Allow organ donation after death</p>
-                      </div>
-                      <Switch checked={emergencyPreferences.organDonor} disabled={!isEditing} />
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Label>Do Not Resuscitate (DNR)</Label>
-                        <p className="text-sm text-gray-600">Do not attempt CPR if heart stops</p>
-                      </div>
-                      <Switch checked={emergencyPreferences.dnrOrder} disabled={!isEditing} />
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Label>Advance Directive</Label>
-                        <p className="text-sm text-gray-600">Living will and healthcare proxy</p>
-                      </div>
-                      <Switch checked={emergencyPreferences.advanceDirective} disabled={!isEditing} />
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <Label>Additional Notes</Label>
-                  <Textarea
-                    placeholder="Any additional emergency information..."
-                    className="mt-2"
+                  <Switch 
+                    checked={emergencyPlan?.organ_donor || formData.organ_donor}
+                    onCheckedChange={(checked) => setFormData(prev => ({ ...prev, organ_donor: checked }))}
                     disabled={!isEditing}
                   />
+                </div>
+
+                {/* Do Not Resuscitate */}
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-base font-medium">Do Not Resuscitate (DNR)</Label>
+                    <p className="text-sm text-gray-600">
+                      Do not attempt cardiopulmonary resuscitation
+                    </p>
+                  </div>
+                  <Switch 
+                    checked={emergencyPlan?.do_not_resuscitate || formData.do_not_resuscitate}
+                    onCheckedChange={(checked) => setFormData(prev => ({ ...prev, do_not_resuscitate: checked }))}
+                    disabled={!isEditing}
+                  />
+                </div>
+
+                {/* Emergency Access */}
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-base font-medium">Emergency Access</Label>
+                    <p className="text-sm text-gray-600">
+                      Allow emergency personnel to access medical information
+                    </p>
+                  </div>
+                  <Switch defaultChecked disabled={!isEditing} />
                 </div>
               </CardContent>
             </Card>

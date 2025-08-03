@@ -9,6 +9,7 @@ from django.utils import timezone
 from datetime import datetime, timedelta
 import json
 from django.contrib.auth import get_user_model
+from rest_framework import serializers
 
 from .models import (
     HealthcareFacility, FacilityStaff, Patient, MedicalRecord, HealthMetric, 
@@ -26,8 +27,9 @@ from .serializers import (
     HealthRecommendationSerializer, MedicationInteractionSerializer,
     PatientDashboardSerializer, EmergencyAccessSerializer,
     CreateStaffMemberSerializer, AssignRoleSerializer, GrantPermissionSerializer,
-    FacilityRoleVerificationRequestSerializer, FacilityStaffApprovalSerializer
+    FacilityRoleVerificationRequestSerializer, FacilityStaffApprovalSerializer, PatientListSerializer
 )
+from rest_framework.views import APIView
 from .services import AIHealthService, EmergencyService
 from users.services import AuditService
 from users.decorators import audit_log, audit_data_access
@@ -1325,6 +1327,61 @@ class PatientViewSet(viewsets.ModelViewSet):
         
         return Response(dashboard_data)
 
+    @action(detail=False, methods=['get'])
+    def my_dashboard(self, request):
+        """Get current patient's dashboard data"""
+        try:
+            # Get the current user's patient record
+            patient = Patient.objects.get(user=request.user)
+            
+            # Get recent data
+            recent_appointments = patient.appointments.filter(
+                scheduled_date__gte=timezone.now().date()
+            ).order_by('scheduled_date')[:5]
+            
+            active_prescriptions = patient.prescriptions.filter(
+                status='active'
+            ).order_by('-prescribed_date')[:5]
+            
+            recent_health_metrics = patient.health_metrics.order_by('-measured_at')[:10]
+            
+            # Counts
+            upcoming_appointments_count = patient.appointments.filter(
+                scheduled_date__gte=timezone.now().date(),
+                status__in=['scheduled', 'confirmed']
+            ).count()
+            
+            overdue_medications_count = patient.prescriptions.filter(
+                status='active',
+                expiry_date__lt=timezone.now().date()
+            ).count()
+            
+            # Health alerts
+            health_alerts = []
+            critical_metrics = patient.health_metrics.filter(status='critical').order_by('-measured_at')[:3]
+            for metric in critical_metrics:
+                health_alerts.append(f"Critical {metric.metric_type}: {metric.value} {metric.unit}")
+            
+            dashboard_data = {
+                'patient': PatientSerializer(patient).data,
+                'recent_appointments': AppointmentSerializer(recent_appointments, many=True).data,
+                'active_prescriptions': PrescriptionSerializer(active_prescriptions, many=True).data,
+                'recent_health_metrics': HealthMetricSerializer(recent_health_metrics, many=True).data,
+                'emergency_plan': EmergencyPlanSerializer(patient.emergency_plan).data if hasattr(patient, 'emergency_plan') else None,
+                'upcoming_appointments_count': upcoming_appointments_count,
+                'overdue_medications_count': overdue_medications_count,
+                'health_alerts': health_alerts
+            }
+            
+            # Use the PatientDashboardSerializer to ensure proper serialization
+            serializer = PatientDashboardSerializer(data=dashboard_data)
+            if serializer.is_valid():
+                return Response(serializer.data)
+            else:
+                return Response({'error': 'Invalid dashboard data'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Patient.DoesNotExist:
+            return Response({'error': 'Patient record not found'}, status=status.HTTP_404_NOT_FOUND)
+
 # Remove duplicate MedicalRecordViewSet - using the enhanced one above
     
     def perform_create(self, serializer):
@@ -1480,8 +1537,8 @@ class PrescriptionViewSet(viewsets.ModelViewSet):
             resource_type='prescription',
             resource_id=str(prescription.id),
             description=f"Refill requested for {prescription.medication_name}",
-            ip_address=request.META.get('REMOTE_ADDR'),
-            user_agent=request.META.get('HTTP_USER_AGENT', '')
+            ip_address=self.request.META.get('REMOTE_ADDR'),
+            user_agent=self.request.META.get('HTTP_USER_AGENT', '')
         )
         
         return Response({'message': 'Refill request submitted successfully'})
@@ -1499,6 +1556,21 @@ class EmergencyContactViewSet(viewsets.ModelViewSet):
             return EmergencyContact.objects.all()
         return EmergencyContact.objects.none()
 
+    def perform_create(self, serializer):
+        """Automatically associate emergency contact with current user's patient profile"""
+        user = self.request.user
+        if user.has_role('patient'):
+            try:
+                patient = Patient.objects.get(user=user)
+                serializer.save(patient=patient)
+            except Patient.DoesNotExist:
+                raise serializers.ValidationError("Patient profile not found")
+        else:
+            # For healthcare providers, they need to specify the patient
+            if 'patient' not in serializer.validated_data:
+                raise serializers.ValidationError("Patient is required for healthcare providers")
+            serializer.save()
+
 class EmergencyPlanViewSet(viewsets.ModelViewSet):
     """ViewSet for emergency plans"""
     serializer_class = EmergencyPlanSerializer
@@ -1511,6 +1583,21 @@ class EmergencyPlanViewSet(viewsets.ModelViewSet):
         elif user.has_role('doctor') or user.has_role('nurse') or user.has_role('admin'):
             return EmergencyPlan.objects.all()
         return EmergencyPlan.objects.none()
+
+    def perform_create(self, serializer):
+        """Automatically associate emergency plan with current user's patient profile"""
+        user = self.request.user
+        if user.has_role('patient'):
+            try:
+                patient = Patient.objects.get(user=user)
+                serializer.save(patient=patient)
+            except Patient.DoesNotExist:
+                raise serializers.ValidationError("Patient profile not found")
+        else:
+            # For healthcare providers, they need to specify the patient
+            if 'patient' not in serializer.validated_data:
+                raise serializers.ValidationError("Patient is required for healthcare providers")
+            serializer.save()
 
 class SymptomLogViewSet(viewsets.ModelViewSet):
     """ViewSet for symptom logs"""
@@ -1888,6 +1975,13 @@ def create_visit_record(request):
     if not user.has_role('doctor') and not user.has_role('nurse'):
         return Response({'error': 'Unauthorized'}, status=403)
     
+    # Get the user's facility
+    try:
+        staff_profile = FacilityStaff.objects.get(user=user, is_active=True)
+        user_facility = staff_profile.facility
+    except FacilityStaff.DoesNotExist:
+        return Response({'error': 'Provider not associated with an active facility.'}, status=400)
+
     patient_id = request.data.get('patient_id')
     visit_type = request.data.get('visit_type')
     chief_complaint = request.data.get('chief_complaint')
@@ -1901,7 +1995,7 @@ def create_visit_record(request):
     notes = request.data.get('notes')
     
     try:
-        patient = Patient.objects.get(id=patient_id)
+        patient = Patient.objects.get(user__fayda_id=patient_id)
         
         # Create visit record
         visit_record = MedicalRecord.objects.create(
@@ -1910,7 +2004,7 @@ def create_visit_record(request):
             title=f"{visit_type} - {patient.user.get_full_name()}",
             description=chief_complaint,
             provider_name=user.get_full_name(),
-            facility_name=request.data.get('facility_name', ''),
+            originating_facility=user_facility, # Use the actual facility object
             diagnosis=diagnosis,
             symptoms=symptoms,
             treatment=treatment,
@@ -1953,20 +2047,22 @@ def create_visit_record(request):
                 )
         
         # Log the action
-        AuditService.log_action(
+        AuditService.log_audit_event(
             user=user,
             action='create',
             resource_type='visit_record',
             resource_id=str(visit_record.id),
             description=f"Created visit record for {patient.user.get_full_name()}",
-            ip_address=request.META.get('REMOTE_ADDR'),
-            user_agent=request.META.get('HTTP_USER_AGENT', '')
+            severity='medium',
+            request=request
         )
         
         return Response(MedicalRecordSerializer(visit_record).data)
         
     except Patient.DoesNotExist:
         return Response({'error': 'Patient not found'}, status=404)
+    except Exception as e:
+        return Response({'error': f'An unexpected error occurred: {e}'}, status=500)
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
@@ -1997,3 +2093,19 @@ def provider_visit_records(request):
     
     serializer = MedicalRecordSerializer(paginated_records, many=True)
     return paginator.get_paginated_response(serializer.data)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def provider_facility_patients(request):
+    """Get patients associated with the logged-in provider's facility."""
+    user = request.user
+    try:
+        staff_profile = FacilityStaff.objects.get(user=user, is_active=True)
+        facility = staff_profile.facility
+    except FacilityStaff.DoesNotExist:
+        return Response({"error": "Provider not associated with any active facility."}, status=status.HTTP_400_BAD_REQUEST)
+
+    patients = Patient.objects.filter(Q(registered_facilities=facility) | Q(primary_facility=facility)).distinct()
+
+    serializer = PatientListSerializer(patients, many=True)
+    return Response(serializer.data)

@@ -37,16 +37,8 @@ export function useOffline(): [OfflineState, OfflineActions] {
       const online = navigator.onLine;
       setIsOffline(!online);
       
-      if (online) {
-        // Trigger sync when coming back online
-        syncService.syncWhenOnline().then(result => {
-          if (result.success) {
-            console.log(`Synced ${result.syncedItems} items successfully`);
-          } else {
-            console.error('Sync failed:', result.errors);
-          }
-        });
-      }
+      // Note: SyncService handles its own network listeners and sync operations
+      // We don't need to trigger sync here to avoid duplicate calls
     };
 
     // Initial check

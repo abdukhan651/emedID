@@ -39,6 +39,7 @@ urlpatterns = [
     path('provider/patient-search/', views.provider_patient_search, name='provider-patient-search'),
     path('provider/recent-patients/', views.provider_recent_patients, name='provider-recent-patients'),
     path('provider/today-schedule/', views.provider_today_schedule, name='provider-today-schedule'),
+    path('provider/patients/', views.provider_facility_patients, name='provider-facility-patients'),
     
     # Lab Results
     path('create-lab-result/', views.create_lab_result, name='create-lab-result'),

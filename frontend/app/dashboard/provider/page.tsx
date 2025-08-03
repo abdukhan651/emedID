@@ -19,6 +19,14 @@ interface MedicalRecord {
   visit_date: string;
 }
 
+interface FacilityPatient {
+  id: number;
+  full_name: string;
+  emed_id: string;
+  blood_type: string;
+  last_visit: string | null;
+}
+
 export default function ProviderDashboard() {
   const [patientIdentifier, setPatientIdentifier] = useState("")
   const [otp, setOtp] = useState("")
@@ -62,7 +70,8 @@ export default function ProviderDashboard() {
       }
     } catch (error) {
       setRecordsError("An error occurred while verifying OTP.")
-    } finally {
+    }
+    finally {
       setRecordsLoading(false)
     }
   }
@@ -77,6 +86,10 @@ export default function ProviderDashboard() {
   const [todaySchedule, setTodaySchedule] = useState<ProviderTodaySchedule[]>([])
   const [scheduleLoading, setScheduleLoading] = useState(true)
   const [scheduleError, setScheduleError] = useState<string | null>(null)
+  const [patients, setPatients] = useState<FacilityPatient[]>([])
+  const [patientsLoading, setPatientsLoading] = useState(true)
+  const [patientsError, setPatientsError] = useState<string | null>(null)
+  const [filteredPatients, setFilteredPatients] = useState<FacilityPatient[]>([])
 
   // Fetch dashboard stats on component mount
   useEffect(() => {
@@ -146,6 +159,45 @@ export default function ProviderDashboard() {
 
     loadTodaySchedule()
   }, [])
+
+  // Fetch facility patients on component mount
+  useEffect(() => {
+    const loadFacilityPatients = async () => {
+      try {
+        setPatientsLoading(true)
+        setPatientsError(null)
+        const response = await apiService.getFacilityPatients()
+        if (response.success) {
+          setPatients(response.data as FacilityPatient[])
+          setFilteredPatients(response.data as FacilityPatient[])
+        } else {
+          setPatientsError(response.error || 'Failed to load facility patients')
+        }
+      } catch (error) {
+        setPatientsError('Failed to load facility patients')
+        console.error('Error loading facility patients:', error)
+      } finally {
+        setPatientsLoading(false)
+      }
+    }
+
+    loadFacilityPatients()
+  }, [])
+
+  // Handle patient search
+  useEffect(() => {
+    if (searchQuery === "") {
+      setFilteredPatients(patients)
+    } else {
+      const lowercasedQuery = searchQuery.toLowerCase()
+      const filtered = patients.filter(
+        (patient) =>
+          patient.full_name.toLowerCase().includes(lowercasedQuery) ||
+          patient.emed_id.toLowerCase().includes(lowercasedQuery)
+      )
+      setFilteredPatients(filtered)
+    }
+  }, [searchQuery, patients])
 
   return (
     <Navigation 
@@ -424,10 +476,57 @@ export default function ProviderDashboard() {
           <Card>
             <CardHeader>
               <CardTitle>Patient Directory</CardTitle>
-              <CardDescription>Manage and view all your patients</CardDescription>
+              <CardDescription>Manage and view all patients registered at your facility</CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-gray-500">Patient management interface will be implemented here.</p>
+              {patientsError && (
+                <Alert variant="destructive" className="mb-4">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>{patientsError}</AlertDescription>
+                </Alert>
+              )}
+              {patientsLoading ? (
+                <div className="text-center py-8">
+                  <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+                  <p>Loading patients...</p>
+                </div>
+              ) : filteredPatients.length > 0 ? (
+                <div className="space-y-4">
+                  {filteredPatients.map((patient) => (
+                    <div key={patient.id} className="flex items-center justify-between p-4 border rounded-lg">
+                      <div className="flex items-center gap-4">
+                        <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
+                          <User className="w-5 h-5 text-gray-600" />
+                        </div>
+                        <div>
+                          <p className="font-medium">{patient.full_name}</p>
+                          <p className="text-sm text-gray-500">eMedID: {patient.emed_id}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <div>
+                          <p className="text-sm text-gray-500">Last Visit</p>
+                          <p className="font-medium">{patient.last_visit || 'N/A'}</p>
+                        </div>
+                        <div>
+                          <p className="text-sm text-gray-500">Blood Type</p>
+                          <p className="font-medium">{patient.blood_type || 'N/A'}</p>
+                        </div>
+                        <Button variant="outline" size="sm">
+                          <Eye className="w-4 h-4 mr-2" />
+                          View Records
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-12">
+                  <Users className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                  <h4 className="text-lg font-medium text-gray-900 mb-2">No Patients Found</h4>
+                  <p className="text-gray-600">There are no patients registered at your facility yet.</p>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

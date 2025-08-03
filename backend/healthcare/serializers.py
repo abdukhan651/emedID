@@ -1,11 +1,24 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
+import uuid
 from .models import (
     HealthcareFacility, FacilityStaff, Patient, MedicalRecord, HealthMetric, 
     Appointment, Prescription, EmergencyContact, EmergencyPlan, SymptomLog
 )
 
 User = get_user_model()
+
+class UUIDModelSerializer(serializers.ModelSerializer):
+    """Base serializer that automatically converts UUID fields to strings"""
+    
+    def to_representation(self, instance):
+        """Convert UUID fields to strings for JSON serialization"""
+        data = super().to_representation(instance)
+        # Convert any UUID fields to strings
+        for field_name, value in data.items():
+            if isinstance(value, uuid.UUID):
+                data[field_name] = str(value)
+        return data
 
 # Healthcare Facility Serializers
 class HealthcareFacilitySerializer(serializers.ModelSerializer):
@@ -175,7 +188,7 @@ class PatientSerializer(serializers.ModelSerializer):
         return obj.registered_facilities.count()
 
 # Enhanced Medical Record Serializer with Cross-Facility Support
-class MedicalRecordSerializer(serializers.ModelSerializer):
+class MedicalRecordSerializer(UUIDModelSerializer):
     """Enhanced medical record serializer with cross-facility sharing"""
     patient_name = serializers.CharField(source='patient.user.get_full_name', read_only=True)
     originating_facility_name = serializers.CharField(source='originating_facility.name', read_only=True)
@@ -197,7 +210,7 @@ class MedicalRecordSerializer(serializers.ModelSerializer):
     
     def get_shared_facilities_count(self, obj):
         return obj.shared_with_facilities.count()
-
+    
 class MedicalRecordCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating medical records with facility context"""
     
@@ -275,27 +288,37 @@ class HealthMetricSerializer(serializers.ModelSerializer):
     class Meta:
         model = HealthMetric
         fields = '__all__'
-
-class AppointmentSerializer(serializers.ModelSerializer):
+    
+class AppointmentSerializer(UUIDModelSerializer):
     patient_name = serializers.CharField(source='patient.user.get_full_name', read_only=True)
     
     class Meta:
         model = Appointment
         fields = '__all__'
+    
+    def to_representation(self, instance):
+        """Convert UUID fields to strings for JSON serialization"""
+        data = super().to_representation(instance)
+        # Convert any UUID fields to strings
+        for field_name, value in data.items():
+            if hasattr(value, 'hex'):  # Check if it's a UUID
+                data[field_name] = str(value)
+        return data
 
-class PrescriptionSerializer(serializers.ModelSerializer):
+class PrescriptionSerializer(UUIDModelSerializer):
     patient_name = serializers.CharField(source='patient.user.get_full_name', read_only=True)
     
     class Meta:
         model = Prescription
         fields = '__all__'
-
+    
 class EmergencyContactSerializer(serializers.ModelSerializer):
     patient_name = serializers.CharField(source='patient.user.get_full_name', read_only=True)
     
     class Meta:
         model = EmergencyContact
         fields = '__all__'
+        read_only_fields = ['patient']  # Patient will be set automatically
 
 class EmergencyPlanSerializer(serializers.ModelSerializer):
     patient_name = serializers.CharField(source='patient.user.get_full_name', read_only=True)
@@ -303,6 +326,7 @@ class EmergencyPlanSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmergencyPlan
         fields = '__all__'
+        read_only_fields = ['patient']  # Patient will be set automatically
 
 class SymptomLogSerializer(serializers.ModelSerializer):
     patient_name = serializers.CharField(source='patient.user.get_full_name', read_only=True)
@@ -352,11 +376,11 @@ class MedicationInteractionSerializer(serializers.Serializer):
 
 class PatientDashboardSerializer(serializers.Serializer):
     """Serializer for patient dashboard data"""
-    patient = PatientSerializer()
-    recent_appointments = AppointmentSerializer(many=True)
-    active_prescriptions = PrescriptionSerializer(many=True)
-    recent_health_metrics = HealthMetricSerializer(many=True)
-    emergency_plan = EmergencyPlanSerializer()
+    patient = serializers.DictField()
+    recent_appointments = serializers.ListField()
+    active_prescriptions = serializers.ListField()
+    recent_health_metrics = serializers.ListField()
+    emergency_plan = serializers.DictField(allow_null=True)
     upcoming_appointments_count = serializers.IntegerField()
     overdue_medications_count = serializers.IntegerField()
     health_alerts = serializers.ListField()
@@ -497,4 +521,17 @@ class FacilityStaffApprovalSerializer(serializers.Serializer):
         """Ensure rejection_reason is provided when rejecting"""
         if data['action'] == 'reject' and not data.get('rejection_reason'):
             raise serializers.ValidationError("Rejection reason is required when rejecting a staff member.")
-        return data 
+        return data
+
+class PatientListSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(source='user.get_full_name')
+    emed_id = serializers.CharField(source='user.emed_id')
+    last_visit = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Patient
+        fields = ['id', 'full_name', 'emed_id', 'blood_type', 'last_visit']
+
+    def get_last_visit(self, obj):
+        last_record = obj.medical_records.order_by('-visit_date').first()
+        return last_record.visit_date if last_record else None 

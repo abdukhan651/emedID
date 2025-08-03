@@ -28,6 +28,11 @@ export const useEmedId = (): UseEmedIdReturn => {
       setLoading(true)
       setError(null)
 
+      // Check if we're in a browser environment
+      if (typeof window === 'undefined') {
+        throw new Error('Cannot access localStorage on server side')
+      }
+
       const token = localStorage.getItem('access_token')
       if (!token) {
         throw new Error('No access token found')

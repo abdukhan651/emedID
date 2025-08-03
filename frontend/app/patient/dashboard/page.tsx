@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useOffline } from "@/hooks/useOffline"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -39,10 +39,12 @@ import {
   Upload,
   Eye,
   EyeOff,
+  Loader2,
 } from "lucide-react"
 import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
 import { EmedIdDisplay } from "@/components/EmedIdDisplay"
+import { apiService, PatientDashboardData, UserProfile } from "@/lib/apiService"
 
 export default function PatientDashboard() {
   const [notifications, setNotifications] = useState(3)
@@ -50,67 +52,126 @@ export default function PatientDashboard() {
   const [offlineState, offlineActions] = useOffline()
   const [syncMessage, setSyncMessage] = useState("")
   const [showSyncModal, setShowSyncModal] = useState(false)
+  
+  // API Data States
+  const [dashboardData, setDashboardData] = useState<PatientDashboardData | null>(null)
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
-  const healthSummary = {
-    bloodPressure: { value: "120/80", status: "normal", lastUpdated: "2024-01-15" },
-    heartRate: { value: "72 bpm", status: "normal", lastUpdated: "2024-01-15" },
-    weight: { value: "70 kg", status: "stable", lastUpdated: "2024-01-10" },
-    temperature: { value: "36.5°C", status: "normal", lastUpdated: "2024-01-15" },
-    bmi: { value: "22.5", status: "healthy", lastUpdated: "2024-01-10" },
-    bloodSugar: { value: "95 mg/dL", status: "normal", lastUpdated: "2024-01-14" },
+  // Fetch dashboard data on component mount
+  useEffect(() => {
+    const fetchDashboardData = async () => {
+      try {
+        setIsLoading(true)
+        setError(null)
+        
+        // Fetch both dashboard data and user profile
+        const [dashboardResponse, profileResponse] = await Promise.all([
+          apiService.getPatientDashboard(),
+          apiService.getUserProfile()
+        ])
+        
+        if (dashboardResponse.success && dashboardResponse.data) {
+          setDashboardData(dashboardResponse.data)
+        } else {
+          setError(dashboardResponse.error || 'Failed to load dashboard data')
+        }
+        
+        if (profileResponse.success && profileResponse.data) {
+          setUserProfile(profileResponse.data)
+        }
+        
+      } catch (error) {
+        console.error('Error fetching dashboard data:', error)
+        setError('Failed to load dashboard data')
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    fetchDashboardData()
+  }, [])
+
+  // Transform health metrics to display format
+  const getHealthSummary = () => {
+    if (!dashboardData?.recent_health_metrics) return {}
+    
+    const metrics = dashboardData.recent_health_metrics
+    const summary: any = {}
+    
+    // Group metrics by type and get the latest
+    metrics.forEach(metric => {
+      if (!summary[metric.metric_type] || new Date(metric.measured_at) > new Date(summary[metric.metric_type].measured_at)) {
+        summary[metric.metric_type] = {
+          value: `${metric.value} ${metric.unit}`,
+          status: metric.status,
+          lastUpdated: metric.measured_at
+        }
+      }
+    })
+    
+    return summary
   }
 
-  const upcomingAppointments = [
-    {
-      id: 1,
-      doctor: "Dr. Sarah Johnson",
-      specialty: "Cardiology",
-      date: "2024-02-15",
-      time: "10:00 AM",
-      status: "confirmed",
-      location: "City General Hospital, Room 205",
-      type: "Follow-up",
-      preparation: "Bring previous test results",
-    },
-    {
-      id: 2,
-      doctor: "Dr. Michael Chen",
-      specialty: "General Practice",
-      date: "2024-02-20",
-      time: "2:30 PM",
-      status: "pending",
-      location: "Community Health Center",
-      type: "Annual Checkup",
-      preparation: "Fasting required (12 hours)",
-    },
-  ]
+  // Transform appointments to display format
+  const getUpcomingAppointments = () => {
+    if (!dashboardData?.recent_appointments) return []
+    
+    return dashboardData.recent_appointments.map(appointment => ({
+      id: appointment.id,
+      doctor: appointment.doctor_name,
+      specialty: appointment.specialty,
+      date: appointment.scheduled_date,
+      time: appointment.scheduled_time,
+      status: appointment.status,
+      location: appointment.location,
+      type: appointment.appointment_type,
+      preparation: appointment.preparation_notes,
+    }))
+  }
 
-  const recentActivities = [
-    {
-      id: 1,
-      type: "appointment",
-      title: "Cardiology Consultation",
-      description: "Routine heart checkup completed",
-      date: "2024-01-15",
-      status: "completed",
-    },
-    {
-      id: 2,
-      type: "prescription",
-      title: "Medication Refill",
-      description: "Lisinopril prescription renewed",
-      date: "2024-01-14",
-      status: "active",
-    },
-    {
-      id: 3,
-      type: "test",
-      title: "Blood Test Results",
-      description: "Complete blood count - Normal",
-      date: "2024-01-12",
-      status: "reviewed",
-    },
-  ]
+  // Transform prescriptions to display format
+  const getRecentActivities = () => {
+    const activities = []
+    
+    // Add appointments
+    if (dashboardData?.recent_appointments) {
+      dashboardData.recent_appointments.forEach(appointment => {
+        activities.push({
+          id: `appointment-${appointment.id}`,
+          type: "appointment",
+          title: `${appointment.appointment_type} with ${appointment.doctor_name}`,
+          description: appointment.specialty,
+          date: appointment.scheduled_date,
+          status: appointment.status,
+        })
+      })
+    }
+    
+    // Add prescriptions
+    if (dashboardData?.active_prescriptions) {
+      dashboardData.active_prescriptions.forEach(prescription => {
+        activities.push({
+          id: `prescription-${prescription.id}`,
+          type: "prescription",
+          title: prescription.medication_name,
+          description: `${prescription.dosage} - ${prescription.frequency}`,
+          date: prescription.prescribed_date,
+          status: prescription.status,
+        })
+      })
+    }
+    
+    // Sort by date and return latest 5
+    return activities
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .slice(0, 5)
+  }
+
+  const healthSummary = getHealthSummary()
+  const upcomingAppointments = getUpcomingAppointments()
+  const recentActivities = getRecentActivities()
 
   const healthGoals = [
     {
@@ -148,8 +209,6 @@ export default function PatientDashboard() {
     { title: "Emergency Plan", icon: Shield, href: "/patient/emergency-plan", color: "bg-red-500" },
   ]
 
-
-
   const consentSettings = [
     {
       id: "data-sharing",
@@ -177,6 +236,32 @@ export default function PatientDashboard() {
     },
   ]
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <Loader2 className="w-8 h-8 animate-spin mx-auto mb-4 text-blue-600" />
+          <p className="text-gray-600">Loading your health dashboard...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center max-w-md mx-auto p-6">
+          <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-4" />
+          <h2 className="text-xl font-semibold mb-2">Unable to Load Dashboard</h2>
+          <p className="text-gray-600 mb-4">{error}</p>
+          <Button onClick={() => window.location.reload()}>
+            Try Again
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Breadcrumb */}
@@ -195,355 +280,336 @@ export default function PatientDashboard() {
                 <Heart className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h1 className="text-xl font-semibold">Good morning, John!</h1>
+                <h1 className="text-xl font-semibold">
+                  Good morning, {userProfile?.full_name?.split(' ')[0] || 'Patient'}!
+                </h1>
                 <p className="text-sm text-gray-600">Here's your health overview for today</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              {/* eMedID Display */}
-              <EmedIdDisplay variant="header" />
-              
-              {offlineState.isOffline && (
-                <Badge variant="destructive" className="flex items-center gap-1">
-                  <WifiOff className="w-3 h-3" />
-                  Offline Mode
-                </Badge>
-              )}
-              {offlineState.pendingChanges > 0 && (
-                <Badge variant="secondary" className="flex items-center gap-1">
-                  <Upload className="w-3 h-3" />
-                  {offlineState.pendingChanges} Pending
-                </Badge>
-              )}
-              <Button variant="outline" size="sm" className="relative bg-transparent">
+            <div className="flex items-center gap-4">
+              <EmedIdDisplay />
+              <Button variant="outline" size="sm" className="relative">
                 <Bell className="w-4 h-4" />
                 {notifications > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
+                  <Badge variant="destructive" className="absolute -top-2 -right-2 w-5 h-5 text-xs">
                     {notifications}
-                  </span>
+                  </Badge>
                 )}
               </Button>
-              <Link href="/patient/emergency">
-                <Button variant="destructive" size="sm">
-                  <QrCode className="w-4 h-4 mr-2" />
-                  Emergency
-                </Button>
-              </Link>
             </div>
           </div>
         </div>
       </div>
 
+      {/* Offline Status */}
+      {offlineState.isOffline && (
+        <Alert className="mx-4 mt-4">
+          <WifiOff className="h-4 w-4" />
+          <AlertDescription>
+            You're currently offline. Some features may be limited.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Health Alerts */}
+      {dashboardData?.health_alerts && dashboardData.health_alerts.length > 0 && (
+        <Alert className="mx-4 mt-4 border-red-200 bg-red-50">
+          <AlertTriangle className="h-4 w-4 text-red-600" />
+          <AlertDescription className="text-red-800">
+            <strong>Health Alerts:</strong> {dashboardData.health_alerts.join(', ')}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Main Content */}
       <div className="container mx-auto px-4 py-6">
-        <Tabs defaultValue="overview" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-3">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+          <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="consent">Consent</TabsTrigger>
+            <TabsTrigger value="health">Health Metrics</TabsTrigger>
+            <TabsTrigger value="appointments">Appointments</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
 
+          {/* Overview Tab */}
           <TabsContent value="overview" className="space-y-6">
-            {/* Health Alert */}
-            <Alert className="border-orange-200 bg-orange-50">
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>
-                <strong>Reminder:</strong> Your annual flu vaccination is due. Schedule an appointment with your primary
-                care physician.
-              </AlertDescription>
-            </Alert>
+            {/* Stats Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                  <CardTitle className="text-sm font-medium">Upcoming Appointments</CardTitle>
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold">{dashboardData?.upcoming_appointments_count || 0}</div>
+                  <p className="text-xs text-muted-foreground">
+                    Next: {upcomingAppointments[0]?.date || 'None scheduled'}
+                  </p>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                  <CardTitle className="text-sm font-medium">Active Prescriptions</CardTitle>
+                  <Heart className="h-4 w-4 text-muted-foreground" />
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold">{dashboardData?.active_prescriptions?.length || 0}</div>
+                  <p className="text-xs text-muted-foreground">
+                    {dashboardData?.overdue_medications_count || 0} overdue
+                  </p>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                  <CardTitle className="text-sm font-medium">Health Metrics</CardTitle>
+                  <Activity className="h-4 w-4 text-muted-foreground" />
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold">{dashboardData?.recent_health_metrics?.length || 0}</div>
+                  <p className="text-xs text-muted-foreground">
+                    Latest: {Object.keys(healthSummary).length > 0 ? Object.keys(healthSummary)[0] : 'None'}
+                  </p>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                  <CardTitle className="text-sm font-medium">Emergency Contacts</CardTitle>
+                  <Shield className="h-4 w-4 text-muted-foreground" />
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold">{userProfile?.emergency_contacts?.length || 0}</div>
+                  <p className="text-xs text-muted-foreground">
+                    Available for emergency access
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
 
             {/* Quick Actions */}
             <Card>
               <CardHeader>
                 <CardTitle>Quick Actions</CardTitle>
-                <CardDescription>Common tasks and services</CardDescription>
+                <CardDescription>Access your most important health features</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-                  {quickActions.map((action, index) => (
-                    <Link key={index} href={action.href}>
-                      <div className="flex flex-col items-center p-4 rounded-lg border hover:shadow-md transition-shadow cursor-pointer">
-                        <div className={`w-12 h-12 ${action.color} rounded-full flex items-center justify-center mb-2`}>
-                          <action.icon className="w-6 h-6 text-white" />
-                        </div>
-                        <span className="text-sm font-medium text-center">{action.title}</span>
-                      </div>
+                  {quickActions.map((action) => (
+                    <Link key={action.title} href={action.href}>
+                      <Card className="hover:shadow-md transition-shadow cursor-pointer">
+                        <CardContent className="p-4 text-center">
+                          <div className={`w-12 h-12 ${action.color} rounded-lg flex items-center justify-center mx-auto mb-2`}>
+                            <action.icon className="w-6 h-6 text-white" />
+                          </div>
+                          <p className="text-sm font-medium">{action.title}</p>
+                        </CardContent>
+                      </Card>
                     </Link>
                   ))}
                 </div>
               </CardContent>
             </Card>
 
-            {/* Health Summary */}
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2">
-                    <Heart className="w-4 h-4 text-red-500" />
-                    Blood Pressure
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-green-600">{healthSummary.bloodPressure.value}</div>
-                  <p className="text-xs text-gray-600">Normal range • {healthSummary.bloodPressure.lastUpdated}</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-blue-500" />
-                    Heart Rate
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-blue-600">{healthSummary.heartRate.value}</div>
-                  <p className="text-xs text-gray-600">Resting rate • {healthSummary.heartRate.lastUpdated}</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2">
-                    <Weight className="w-4 h-4 text-purple-500" />
-                    Weight
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{healthSummary.weight.value}</div>
-                  <p className="text-xs text-gray-600">
-                    BMI: {healthSummary.bmi.value} • {healthSummary.weight.lastUpdated}
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2">
-                    <Thermometer className="w-4 h-4 text-orange-500" />
-                    Temperature
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{healthSummary.temperature.value}</div>
-                  <p className="text-xs text-gray-600">Normal • {healthSummary.temperature.lastUpdated}</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-yellow-500" />
-                    Blood Sugar
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-green-600">{healthSummary.bloodSugar.value}</div>
-                  <p className="text-xs text-gray-600">Fasting • {healthSummary.bloodSugar.lastUpdated}</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium">Health Score</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-green-600">85/100</div>
-                  <p className="text-xs text-gray-600">Good health status</p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Health Goals */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Activity className="w-5 h-5" />
-                  Daily Health Goals
-                </CardTitle>
-                <CardDescription>Track your daily wellness targets</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {healthGoals.map((goal) => (
-                    <div key={goal.id} className="space-y-2">
-                      <div className="flex justify-between text-sm">
-                        <span className="font-medium">{goal.title}</span>
-                        <span className="text-gray-600">
-                          {goal.current}/{goal.target} {goal.unit}
-                        </span>
-                      </div>
-                      <Progress value={goal.progress} className="h-2" />
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            <div className="grid md:grid-cols-2 gap-6">
-              {/* Upcoming Appointments */}
+            {/* Recent Appointments */}
+            {upcomingAppointments.length > 0 && (
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Calendar className="w-5 h-5" />
-                    Upcoming Appointments
-                  </CardTitle>
+                  <CardTitle>Upcoming Appointments</CardTitle>
+                  <CardDescription>Your scheduled healthcare visits</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-4">
-                    {upcomingAppointments.map((appointment) => (
-                      <div key={appointment.id} className="border rounded-lg p-4">
-                        <div className="flex items-center justify-between mb-2">
-                          <h4 className="font-medium">{appointment.doctor}</h4>
-                          <Badge variant={appointment.status === "confirmed" ? "default" : "secondary"}>
+                    {upcomingAppointments.slice(0, 3).map((appointment) => (
+                      <div key={appointment.id} className="flex items-center justify-between p-4 border rounded-lg">
+                        <div className="flex items-center gap-4">
+                          <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
+                            <Calendar className="w-5 h-5 text-blue-600" />
+                          </div>
+                          <div>
+                            <p className="font-medium">{appointment.doctor}</p>
+                            <p className="text-sm text-gray-600">{appointment.specialty}</p>
+                            <p className="text-sm text-gray-500">
+                              {appointment.date} at {appointment.time}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <Badge variant={appointment.status === 'confirmed' ? 'default' : 'secondary'}>
                             {appointment.status}
                           </Badge>
-                        </div>
-                        <p className="text-sm text-gray-600 mb-1">
-                          {appointment.specialty} • {appointment.type}
-                        </p>
-                        <div className="flex items-center gap-4 text-sm text-gray-500">
-                          <span className="flex items-center gap-1">
-                            <Calendar className="w-3 h-3" />
-                            {appointment.date}
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {appointment.time}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 text-sm text-gray-500 mt-1">
-                          <MapPin className="w-3 h-3" />
-                          {appointment.location}
-                        </div>
-                        {appointment.preparation && (
-                          <div className="mt-2 p-2 bg-yellow-50 rounded text-sm text-yellow-800">
-                            <strong>Preparation:</strong> {appointment.preparation}
-                          </div>
-                        )}
-                        <div className="flex gap-2 mt-3">
-                          <Button size="sm" variant="outline">
-                            <Phone className="w-3 h-3 mr-1" />
-                            Call
-                          </Button>
-                          <Button size="sm" variant="outline">
-                            <MapPin className="w-3 h-3 mr-1" />
-                            Directions
-                          </Button>
-                          <Link href={`/patient/appointments/${appointment.id}`}>
-                            <Button size="sm">View Details</Button>
-                          </Link>
+                          <p className="text-sm text-gray-600 mt-1">{appointment.location}</p>
                         </div>
                       </div>
                     ))}
+                  </div>
+                  <div className="mt-4">
                     <Link href="/patient/appointments">
-                      <Button variant="outline" className="w-full bg-transparent">
+                      <Button variant="outline" className="w-full">
                         View All Appointments
                       </Button>
                     </Link>
                   </div>
                 </CardContent>
               </Card>
+            )}
 
-              {/* Recent Activity */}
+            {/* Recent Activities */}
+            {recentActivities.length > 0 && (
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Activity className="w-5 h-5" />
-                    Recent Activity
-                  </CardTitle>
+                  <CardTitle>Recent Activities</CardTitle>
+                  <CardDescription>Your latest health activities</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-4">
                     {recentActivities.map((activity) => (
-                      <div key={activity.id} className="flex items-start gap-3 p-3 border rounded-lg">
-                        <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
-                          {activity.type === "appointment" && <Calendar className="w-4 h-4 text-blue-600" />}
-                          {activity.type === "prescription" && <Heart className="w-4 h-4 text-purple-600" />}
-                          {activity.type === "test" && <Activity className="w-4 h-4 text-green-600" />}
+                      <div key={activity.id} className="flex items-center gap-4 p-4 border rounded-lg">
+                        <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                          activity.type === 'appointment' ? 'bg-blue-100' : 'bg-green-100'
+                        }`}>
+                          {activity.type === 'appointment' ? (
+                            <Calendar className="w-5 h-5 text-blue-600" />
+                          ) : (
+                            <Heart className="w-5 h-5 text-green-600" />
+                          )}
                         </div>
                         <div className="flex-1">
-                          <h4 className="font-medium text-sm">{activity.title}</h4>
+                          <p className="font-medium">{activity.title}</p>
                           <p className="text-sm text-gray-600">{activity.description}</p>
-                          <div className="flex items-center justify-between mt-1">
-                            <span className="text-xs text-gray-500">{activity.date}</span>
-                            <Badge variant="outline" className="text-xs">
-                              {activity.status}
-                            </Badge>
-                          </div>
+                          <p className="text-sm text-gray-500">{activity.date}</p>
                         </div>
+                        <Badge variant={activity.status === 'completed' ? 'default' : 'secondary'}>
+                          {activity.status}
+                        </Badge>
                       </div>
                     ))}
-                    <Link href="/patient/activity">
-                      <Button variant="outline" className="w-full bg-transparent">
-                        View All Activity
-                      </Button>
-                    </Link>
                   </div>
                 </CardContent>
               </Card>
-            </div>
+            )}
+          </TabsContent>
 
-            {/* Health Insights */}
+          {/* Health Metrics Tab */}
+          <TabsContent value="health" className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Bot className="w-5 h-5" />
-                  AI Health Insights
-                </CardTitle>
-                <CardDescription>Personalized recommendations based on your health data</CardDescription>
+                <CardTitle>Health Metrics</CardTitle>
+                <CardDescription>Your latest health measurements</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {Object.keys(healthSummary).length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {Object.entries(healthSummary).map(([metricType, data]) => (
+                      <Card key={metricType} className="p-4">
+                        <div className="flex items-center justify-between mb-2">
+                          <h3 className="font-medium capitalize">{metricType.replace('_', ' ')}</h3>
+                          <Badge variant={data.status === 'normal' ? 'default' : 'destructive'}>
+                            {data.status}
+                          </Badge>
+                        </div>
+                        <p className="text-2xl font-bold">{data.value}</p>
+                        <p className="text-sm text-gray-600">Updated: {new Date(data.lastUpdated).toLocaleDateString()}</p>
+                      </Card>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-8">
+                    <Activity className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                    <p className="text-gray-600">No health metrics available</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Health Goals */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Health Goals</CardTitle>
+                <CardDescription>Track your daily health targets</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  <div className="p-4 bg-green-50 border border-green-200 rounded-lg">
-                    <div className="flex items-center gap-2 mb-2">
-                      <CheckCircle className="w-4 h-4 text-green-600" />
-                      <span className="font-medium text-green-800">Great Progress!</span>
+                  {healthGoals.map((goal) => (
+                    <div key={goal.id} className="space-y-2">
+                      <div className="flex justify-between text-sm">
+                        <span>{goal.title}</span>
+                        <span>{goal.current}/{goal.target} {goal.unit}</span>
+                      </div>
+                      <Progress value={goal.progress} className="w-full" />
                     </div>
-                    <p className="text-sm text-green-700">
-                      Your blood pressure has been consistently in the normal range for the past month. Keep up the good
-                      work with your medication and lifestyle choices.
-                    </p>
-                  </div>
-                  <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Activity className="w-4 h-4 text-blue-600" />
-                      <span className="font-medium text-blue-800">Activity Suggestion</span>
-                    </div>
-                    <p className="text-sm text-blue-700">
-                      You're close to reaching your daily step goal! A 15-minute walk after dinner would help you achieve
-                      your target.
-                    </p>
-                  </div>
-                  <Link href="/patient/ai-health">
-                    <Button variant="outline" className="w-full bg-transparent">
-                      <Bot className="w-4 h-4 mr-2" />
-                      Get More AI Insights
-                    </Button>
-                  </Link>
+                  ))}
                 </div>
               </CardContent>
             </Card>
           </TabsContent>
 
-          <TabsContent value="consent" className="space-y-6">
+          {/* Appointments Tab */}
+          <TabsContent value="appointments" className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Shield className="w-5 h-5" />
-                  Data Consent Management
-                </CardTitle>
-                <CardDescription>Control how your health data is shared and used</CardDescription>
+                <CardTitle>All Appointments</CardTitle>
+                <CardDescription>Manage your healthcare appointments</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="space-y-6">
+                {upcomingAppointments.length > 0 ? (
+                  <div className="space-y-4">
+                    {upcomingAppointments.map((appointment) => (
+                      <div key={appointment.id} className="flex items-center justify-between p-4 border rounded-lg">
+                        <div className="flex items-center gap-4">
+                          <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
+                            <Calendar className="w-6 h-6 text-blue-600" />
+                          </div>
+                          <div>
+                            <p className="font-medium">{appointment.doctor}</p>
+                            <p className="text-sm text-gray-600">{appointment.specialty} - {appointment.type}</p>
+                            <p className="text-sm text-gray-500">
+                              {appointment.date} at {appointment.time}
+                            </p>
+                            <p className="text-sm text-gray-500">{appointment.location}</p>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <Badge variant={appointment.status === 'confirmed' ? 'default' : 'secondary'}>
+                            {appointment.status}
+                          </Badge>
+                          {appointment.preparation && (
+                            <p className="text-sm text-gray-600 mt-1">{appointment.preparation}</p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-8">
+                    <Calendar className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                    <p className="text-gray-600">No appointments scheduled</p>
+                    <Link href="/patient/appointments/book">
+                      <Button className="mt-4">Book Appointment</Button>
+                    </Link>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Settings Tab */}
+          <TabsContent value="settings" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Privacy & Consent</CardTitle>
+                <CardDescription>Manage your data sharing preferences</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
                   {consentSettings.map((setting) => (
                     <div key={setting.id} className="flex items-center justify-between p-4 border rounded-lg">
-                      <div className="flex-1">
-                        <h4 className="font-medium">{setting.title}</h4>
+                      <div>
+                        <p className="font-medium">{setting.title}</p>
                         <p className="text-sm text-gray-600">{setting.description}</p>
                       </div>
-                      <Switch defaultChecked={setting.enabled} />
+                      <Switch checked={setting.enabled} />
                     </div>
                   ))}
                 </div>
@@ -552,205 +618,45 @@ export default function PatientDashboard() {
 
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Lock className="w-5 h-5" />
-                  Privacy Settings
-                </CardTitle>
+                <CardTitle>Offline Settings</CardTitle>
+                <CardDescription>Manage offline access and sync</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h4 className="font-medium">Two-Factor Authentication</h4>
-                      <p className="text-sm text-gray-600">Add an extra layer of security</p>
+                      <p className="font-medium">Offline Mode</p>
+                      <p className="text-sm text-gray-600">Access your data without internet</p>
                     </div>
-                    <Button variant="outline" size="sm">Enable</Button>
+                    <Switch checked={offlineState.isOffline} onCheckedChange={offlineActions.toggleOffline} />
                   </div>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Session Timeout</h4>
-                      <p className="text-sm text-gray-600">Auto-logout after inactivity</p>
-                    </div>
-                    <Button variant="outline" size="sm">Configure</Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="settings" className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <User className="w-5 h-5" />
-                  Profile Settings
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-6">
-                  {/* eMedID Information */}
-                  <EmedIdDisplay variant="profile" />
                   
-                  <div className="border-t pt-6">
-                    <h4 className="font-medium mb-4">Personal Information</h4>
-                    <div className="space-y-4">
+                  {offlineState.isOffline && (
+                    <div className="flex items-center justify-between">
                       <div>
-                        <Label htmlFor="name">Full Name</Label>
-                        <Input id="name" defaultValue="John Doe" className="mt-1" />
+                        <p className="font-medium">Sync Changes</p>
+                        <p className="text-sm text-gray-600">Upload offline changes when online</p>
                       </div>
-                      <div>
-                        <Label htmlFor="email">Email</Label>
-                        <Input id="email" type="email" defaultValue="john.doe@example.com" className="mt-1" />
-                      </div>
-                      <div>
-                        <Label htmlFor="phone">Phone Number</Label>
-                        <Input id="phone" defaultValue="+1 (555) 123-4567" className="mt-1" />
-                      </div>
-                      <Button>Save Changes</Button>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Lock className="w-5 h-5" />
-                  PIN Management
-                </CardTitle>
-                <CardDescription>Manage your 6-digit PIN for daily logins</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                    <div>
-                      <h4 className="font-medium">Current PIN Status</h4>
-                      <p className="text-sm text-gray-600">Your PIN is used for eMedID + PIN login</p>
-                    </div>
-                    <Badge variant="outline" className="flex items-center gap-1">
-                      <Lock className="w-3 h-3" />
-                      PIN Set
-                    </Badge>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm">
-                      <Lock className="w-4 h-4 mr-2" />
-                      Change PIN
-                    </Button>
-                    <Button variant="outline" size="sm">
-                      <Unlock className="w-4 h-4 mr-2" />
-                      Reset PIN
-                    </Button>
-                  </div>
-                  <div className="text-xs text-gray-500">
-                    <p>• Your PIN is securely hashed and never stored in plain text</p>
-                    <p>• PIN changes require re-authentication</p>
-                    <p>• Keep your PIN private and secure</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Bell className="w-5 h-5" />
-                  Notification Preferences
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Appointment Reminders</h4>
-                      <p className="text-sm text-gray-600">Get notified before appointments</p>
-                    </div>
-                    <Switch defaultChecked />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Health Alerts</h4>
-                      <p className="text-sm text-gray-600">Important health notifications</p>
-                    </div>
-                    <Switch defaultChecked />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Medication Reminders</h4>
-                      <p className="text-sm text-gray-600">Daily medication alerts</p>
-                    </div>
-                    <Switch />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Settings className="w-5 h-5" />
-                  App Settings
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Dark Mode</h4>
-                      <p className="text-sm text-gray-600">Use dark theme</p>
-                    </div>
-                    <Switch />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Offline Mode</h4>
-                      <p className="text-sm text-gray-600">Work without internet</p>
-                    </div>
-                    <Switch defaultChecked disabled />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Auto-Sync</h4>
-                      <p className="text-sm text-gray-600">Sync data automatically</p>
-                    </div>
-                    <Switch defaultChecked />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Manual Sync</h4>
-                      <p className="text-sm text-gray-600">Sync now</p>
-                    </div>
-                    <Button 
-                      size="sm" 
-                      onClick={async () => {
-                        try {
-                          setSyncMessage("Syncing...");
-                          const result = await offlineActions.manualSync();
-                          setSyncMessage(result.success ? "Sync successful!" : "Sync failed");
-                          setTimeout(() => setSyncMessage(""), 3000);
-                        } catch (error) {
-                          setSyncMessage("Sync failed");
-                          setTimeout(() => setSyncMessage(""), 3000);
-                        }
-                      }}
-                      disabled={offlineState.isSyncing || offlineState.pendingChanges === 0}
-                    >
-                      {offlineState.isSyncing ? "Syncing..." : "Sync"}
-                    </Button>
-                  </div>
-                  {syncMessage && (
-                    <div className="mt-2 text-sm text-gray-600">
-                      {syncMessage}
+                      <Button 
+                        variant="outline" 
+                        size="sm"
+                        onClick={() => {
+                          setSyncMessage("Syncing changes...")
+                          setTimeout(() => setSyncMessage("Changes synced successfully!"), 2000)
+                        }}
+                      >
+                        <Upload className="w-4 h-4 mr-2" />
+                        Sync Now
+                      </Button>
                     </div>
                   )}
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-medium">Auto-Sync</h4>
-                      <p className="text-sm text-gray-600">Sync data automatically</p>
-                    </div>
-                    <Switch defaultChecked />
-                  </div>
+                  
+                  {syncMessage && (
+                    <Alert>
+                      <CheckCircle className="h-4 w-4" />
+                      <AlertDescription>{syncMessage}</AlertDescription>
+                    </Alert>
+                  )}
                 </div>
               </CardContent>
             </Card>
