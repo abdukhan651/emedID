@@ -53,4 +53,5 @@ urlpatterns = [
     # Visit Records
     path('create-visit-record/', views.create_visit_record, name='create-visit-record'),
     path('provider/visit-records/', views.provider_visit_records, name='provider-visit-records'),
+    path('patient-details/<str:identifier>/', views.get_patient_details_by_identifier, name='get-patient-details-by-identifier'),
 ] 

@@ -311,6 +311,9 @@ def fayda_callback(request):
                 }
             )
             
+            # Refresh the user object to ensure latest data (e.g., pin_hash) is loaded
+            user.refresh_from_db()
+
             # Generate JWT tokens
             refresh = RefreshToken.for_user(user)
             

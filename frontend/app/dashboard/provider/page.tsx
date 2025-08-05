@@ -10,7 +10,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Stethoscope, Search, Users, FileText, Plus, AlertTriangle, Shield, Bot, Upload, Eye, User, Calendar } from "lucide-react"
 import Link from "next/link"
 import { Navigation } from "@/components/Navigation"
-import { apiService, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule } from "@/lib/api"
+import { apiService, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule, FacilityPatient } from "@/lib/api"
+// import { ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule } from "@/lib/api"
+import {  ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule } from "@/lib/api"  
 
 interface MedicalRecord {
   id: number;
@@ -34,6 +36,7 @@ export default function ProviderDashboard() {
   const [records, setRecords] = useState<MedicalRecord[]>([])
   const [recordsLoading, setRecordsLoading] = useState(false)
   const [recordsError, setRecordsError] = useState<string | null>(null)
+  const [patientInfo, setPatientInfo] = useState<any>(null)
 
   const handleRequestAccess = async () => {
     setRecordsError(null)
@@ -57,19 +60,33 @@ export default function ProviderDashboard() {
     setRecordsError(null)
     setRecordsLoading(true)
     try {
-      const response = await apiService.getMedicalRecords(patientIdentifier, otp)
-      if (response.success && Array.isArray(response.data)) {
-        setRecords(response.data as MedicalRecord[])
+      const recordsResponse = await apiService.getPatientMedicalRecordsByOtp(patientIdentifier, otp)
+      const patientDetailsResponse = await apiService.getPatientDetailsByIdentifier(patientIdentifier)
+
+      if (recordsResponse.success && Array.isArray(recordsResponse.data)) {
+        setRecords(recordsResponse.data as MedicalRecord[])
         setAccessStep("records")
-      } else if (response.success) {
-        // Handle cases where response.data is not an array (e.g., single object)
-        setRecords(Array.isArray(response.data) ? response.data : [response.data].filter(Boolean) as MedicalRecord[]);
+      } else if (recordsResponse.success) {
+        setRecords(Array.isArray(recordsResponse.data) ? recordsResponse.data : [recordsResponse.data].filter(Boolean) as MedicalRecord[]);
         setAccessStep("records");
       } else {
-        setRecordsError(response.error || "Failed to verify OTP.")
+        setRecordsError(recordsResponse.error || "Failed to verify OTP or fetch records.")
       }
+
+      if (patientDetailsResponse.success) {
+        setPatientInfo(patientDetailsResponse.data)
+      } else {
+        console.error("Failed to fetch patient details:", patientDetailsResponse.error)
+        // Optionally set an error for patient details, but don't block records display
+      }
+
     } catch (error) {
-      setRecordsError("An error occurred while verifying OTP.")
+      console.error("Error during OTP verification or data fetching:", error);
+      if (error.message && error.message.includes("Invalid or expired OTP")) {
+        setRecordsError("Invalid or expired OTP. Please try again.");
+      } else {
+        setRecordsError("An error occurred while verifying OTP or fetching data. Please try again.")
+      }
     }
     finally {
       setRecordsLoading(false)
@@ -590,19 +607,19 @@ export default function ProviderDashboard() {
                       <CardContent className="space-y-4">
                         <div>
                           <p className="text-sm font-medium">Patient ID</p>
-                          <p className="text-lg font-semibold">{patientIdentifier}</p>
+                          <p className="text-lg font-semibold">{patientInfo?.emed_id || patientIdentifier}</p>
                         </div>
                         <div>
                           <p className="text-sm font-medium">Name</p>
-                          <p className="text-sm text-gray-600">Patient Name</p>
+                          <p className="text-sm text-gray-600">{patientInfo?.full_name || 'N/A'}</p>
                         </div>
                         <div>
                           <p className="text-sm font-medium">Age</p>
-                          <p className="text-sm text-gray-600">-- years</p>
+                          <p className="text-sm text-gray-600">{patientInfo?.age ? `${patientInfo.age} years` : 'N/A'}</p>
                         </div>
                         <div>
                           <p className="text-sm font-medium">Blood Type</p>
-                          <p className="text-sm text-gray-600">--</p>
+                          <p className="text-sm text-gray-600">{patientInfo?.blood_type || 'N/A'}</p>
                         </div>
                       </CardContent>
                     </Card>

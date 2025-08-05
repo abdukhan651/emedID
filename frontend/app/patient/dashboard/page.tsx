@@ -44,7 +44,7 @@ import {
 import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
 import { EmedIdDisplay } from "@/components/EmedIdDisplay"
-import { apiService, PatientDashboardData, UserProfile } from "@/lib/apiService"
+import { apiService, PatientDashboardData, UserProfile } from "@/lib/api"
 
 export default function PatientDashboard() {
   const [notifications, setNotifications] = useState(3)

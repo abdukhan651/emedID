@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { User, Stethoscope, Heart, Settings, Pill, Loader2 } from "lucide-react"
 import { roleAPI, roleUtils, UserRole } from "@/lib/roleManagement"
+import { apiService } from "@/lib/api"
 
 const roleIcons = {
   patient: User,
@@ -34,27 +35,20 @@ export default function RoleSelectionPage() {
       setError(null)
       
       // First, check if user has set a PIN
-      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
       try {
-        const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
-            'Content-Type': 'application/json',
-          },
-        })
+        const pinCheckResponse = await apiService.getUserProfile()
         
-        if (pinCheckResponse.ok) {
-          const pinData = await pinCheckResponse.json()
-          console.log('PIN check data:', pinData) // Debug log
+        if (pinCheckResponse.success && pinCheckResponse.data) {
+          console.log('PIN check data:', pinCheckResponse.data) // Debug log
           
           // If user doesn't have a PIN set, redirect to PIN setup
-          if (pinData.success && pinData.data && !pinData.data.pin_set) {
+          if (!pinCheckResponse.data.pin_set) {
             console.log('No PIN set, redirecting to PIN setup') // Debug log
             router.push('/auth/pin-setup')
             return
           }
         } else {
-          console.log('PIN check failed:', pinCheckResponse.status) // Debug log
+          console.log('PIN check failed:', pinCheckResponse.error) // Debug log
         }
       } catch (error) {
         console.error('Error checking PIN:', error) // Debug log

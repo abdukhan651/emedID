@@ -1184,44 +1184,77 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
     
     def list(self, request, *args, **kwargs):
         """List medical records with facility filtering"""
-        queryset = self.get_queryset()
-        
+        user = self.request.user
+        otp = self.request.query_params.get('otp')
+
+        # Patients can access their own records without OTP
+        if user.has_role('patient'):
+            queryset = MedicalRecord.objects.filter(patient__user=user)
+        # Providers need OTP validation
+        elif user.has_role('doctor') or user.has_role('nurse'):
+            if not otp:
+                return Response({'success': False, 'error': 'OTP is required to access medical records.'}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                import hashlib
+                from users.models import RecordAccessRequest
+
+                otp_hash = hashlib.sha256(str(otp).encode()).hexdigest()
+                access_request = RecordAccessRequest.objects.get(
+                    provider=user,
+                    otp_hash=otp_hash,
+                    is_used=False,
+                    expires_at__gte=timezone.now()
+                )
+
+                # Mark as used
+                access_request.is_used = True
+                access_request.save()
+
+                queryset = MedicalRecord.objects.filter(patient=access_request.patient)
+
+            except RecordAccessRequest.DoesNotExist:
+                return Response({'success': False, 'error': 'Invalid or expired OTP, or access request not found.'}, status=status.HTTP_400_BAD_REQUEST)
+            except Exception as e:
+                return Response({'success': False, 'error': f"An error occurred during OTP validation: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        else:
+            return Response({'success': False, 'error': 'Unauthorized to access medical records.'}, status=status.HTTP_403_FORBIDDEN)
+
         # Filter by originating facility
         facility_id = request.query_params.get('facility_id')
         if facility_id:
             queryset = queryset.filter(originating_facility__facility_id=facility_id)
-        
+
         # Filter by sharing level
         sharing_level = request.query_params.get('sharing_level')
         if sharing_level:
             queryset = queryset.filter(sharing_level=sharing_level)
-        
+
         # Filter by patient
         patient_id = request.query_params.get('patient_id')
         if patient_id:
             queryset = queryset.filter(patient__user__fayda_id=patient_id)
-        
+
         # Filter by record type
         record_type = request.query_params.get('record_type')
         if record_type:
             queryset = queryset.filter(record_type=record_type)
-        
+
         # Search
         search = request.query_params.get('search')
         if search:
             queryset = queryset.filter(
                 Q(title__icontains=search) | Q(description__icontains=search)
             )
-        
+
         # Order by
         ordering = request.query_params.get('ordering', '-visit_date')
         queryset = queryset.order_by(ordering)
-        
+
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
             return self.get_paginated_response(serializer.data)
-        
+
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
     
@@ -1243,6 +1276,10 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
                 validated_data['originating_facility'] = user_staff.facility
                 validated_data['created_by_staff'] = user_staff
         
+        # Explicitly set provider_name and provider_id from the current user
+        validated_data['provider_name'] = request.user.get_full_name()
+        validated_data['provider_id'] = request.user.emed_id if request.user.emed_id else str(request.user.id)
+
         record = MedicalRecord.objects.create(**validated_data)
         
         # Log the record creation
@@ -1980,6 +2017,17 @@ def pending_lab_results(request):
     
     serializer = MedicalRecordSerializer(pending_results, many=True)
     return Response(serializer.data)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_patient_details_by_identifier(request, identifier):
+    """Get patient details by eMedID or Fayda ID"""
+    try:
+        patient = Patient.objects.get(Q(user__emed_id=identifier) | Q(user__fayda_id=identifier))
+        serializer = PatientSerializer(patient)
+        return Response({'success': True, 'data': serializer.data})
+    except Patient.DoesNotExist:
+        return Response({'success': False, 'error': 'Patient not found'}, status=404)
 
 # Enhanced Visit Record Management
 @api_view(['POST'])

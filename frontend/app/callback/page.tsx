@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Loader2, CheckCircle, XCircle, Shield } from "lucide-react"
 import { FaydaAuth } from "@/lib/fayda-auth"
+import { apiService } from "@/lib/api"
 
 export default function CallbackPage() {
   const router = useRouter()
@@ -47,20 +48,14 @@ export default function CallbackPage() {
       // Check if user needs to set up PIN before redirecting
       setTimeout(async () => {
         try {
-          const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
-          const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
-            headers: {
-              'Authorization': `Bearer ${result.access_token}`,
-              'Content-Type': 'application/json',
-            },
-          })
+          const pinCheckResponse = await apiService.getUserProfile()
           
-          if (pinCheckResponse.ok) {
-            const pinData = await pinCheckResponse.json()
+          if (pinCheckResponse.success && pinCheckResponse.data) {
+            const pinData = pinCheckResponse.data
             console.log('PIN check after Fayda login:', pinData) // Debug log
             
             // If user doesn't have a PIN set, redirect to PIN setup
-            if (pinData.success && pinData.data && !pinData.data.pin_set) {
+            if (!pinData.pin_set) {
               console.log('No PIN set after Fayda login, redirecting to PIN setup') // Debug log
               router.push('/auth/pin-setup')
             } else {

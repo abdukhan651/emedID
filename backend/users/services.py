@@ -1798,6 +1798,11 @@ class RegistrationService:
                 }
             )
             
+            if not created:
+                # If user already exists, ensure pin_hash and pin_set_at are not overwritten
+                # These fields are handled by PINAuthenticationService and should persist across logins
+                pass # No explicit action needed here as get_or_create doesn't overwrite existing fields unless specified in defaults
+            
             # 3. Assign patient role
             user_role, role_created = self.UserRole.objects.get_or_create(
                 user=user,

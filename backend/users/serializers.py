@@ -4,13 +4,14 @@ from .models import User, UserRole, FaydaVerification, UserSession, RoleVerifica
 class UserSerializer(serializers.ModelSerializer):
     """Serializer for User model"""
     roles = serializers.SerializerMethodField()
+    pin_set = serializers.SerializerMethodField() # Add this line
     
     class Meta:
         model = User
         fields = ['id', 'username', 'email', 'first_name', 'last_name', 'fayda_id', 
                  'fayda_verified', 'phone_number', 'date_of_birth', 'roles', 
-                 'data_consent', 'created_at']
-        read_only_fields = ['id', 'created_at']
+                 'data_consent', 'created_at', 'pin_set'] # Add 'pin_set' here
+        read_only_fields = ['id', 'created_at', 'pin_set'] # Make 'pin_set' read-only
     
     def get_roles(self, obj):
         """Get user's active roles"""
@@ -25,6 +26,10 @@ class UserSerializer(serializers.ModelSerializer):
             }
             for role in roles
         ]
+
+    def get_pin_set(self, obj):
+        """Check if the user has a PIN set"""
+        return bool(obj.pin_hash) # Returns True if pin_hash is not empty, False otherwise
 
 class UserRegistrationSerializer(serializers.ModelSerializer):
     """Serializer for user registration"""

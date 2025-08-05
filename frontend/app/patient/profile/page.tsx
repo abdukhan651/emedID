@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Navigation } from "@/components/Navigation"
 import { User, Mail, Phone, Lock, Edit, Save, X, Loader2, AlertTriangle, Calendar, Key, AtSign } from "lucide-react"
-import { apiService, UserProfile } from "@/lib/apiService"
+import { apiService, UserProfile } from "@/lib/api"
 import { toast } from "@/hooks/use-toast"
 
 export default function PatientProfilePage() {

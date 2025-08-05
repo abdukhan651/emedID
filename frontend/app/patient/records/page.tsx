@@ -26,7 +26,7 @@ import {
   Loader2,
 } from "lucide-react"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
-import { apiService } from "@/lib/apiService"
+import { apiService } from "@/lib/api"
 
 interface MedicalRecord {
   id: string;
