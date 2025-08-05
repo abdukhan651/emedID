@@ -288,6 +288,12 @@ export default function PatientDashboard() {
             </div>
             <div className="flex items-center gap-4">
               <EmedIdDisplay />
+              <Link href="/patient/profile">
+                <Button variant="outline" size="sm">
+                  <User className="w-4 h-4 mr-2" />
+                  Profile
+                </Button>
+              </Link>
               <Button variant="outline" size="sm" className="relative">
                 <Bell className="w-4 h-4" />
                 {notifications > 0 && (

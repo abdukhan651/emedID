@@ -1,11 +1,11 @@
 "use client"
 
 import { useState, useEffect, useRef } from 'react'
-import { Html5QrcodeScanner } from 'html5-qrcode'
+import { Html5Qrcode, Html5QrcodeScanner } from 'html5-qrcode'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { QrCode, Camera, X, CheckCircle, AlertTriangle } from 'lucide-react'
+import { QrCode, Camera, X, CheckCircle, AlertTriangle, Upload } from 'lucide-react'
 
 interface QRScannerProps {
   onScan: (data: string) => void
@@ -13,190 +13,180 @@ interface QRScannerProps {
   onClose: () => void
 }
 
-interface FaydaQRData {
-  fayda_id: string
-  name: string
-  other_info: string
-  timestamp: string
-}
-
 export default function QRScanner({ onScan, onError, onClose }: QRScannerProps) {
-  const [isScanning, setIsScanning] = useState(false)
-  const [scanResult, setScanResult] = useState<FaydaQRData | null>(null)
+  const [scanMode, setScanMode] = useState<'idle' | 'camera' | 'file'>('idle');
+  const [scanResult, setScanResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const scannerRef = useRef<Html5QrcodeScanner | null>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (containerRef.current) {
-      startScanner()
-    }
-
     return () => {
       if (scannerRef.current) {
-        scannerRef.current.clear()
+        scannerRef.current.clear().catch(err => {
+          console.error("Failed to clear scanner on unmount", err);
+        });
       }
     }
   }, [])
 
-  const startScanner = () => {
-    try {
-      setIsScanning(true)
-      setError(null)
+  const startCameraScanner = () => {
+    setScanMode('camera');
+    setError(null);
 
-      scannerRef.current = new Html5QrcodeScanner(
-        "qr-reader",
-        {
-          fps: 10,
-          qrbox: { width: 250, height: 250 },
-          aspectRatio: 1.0,
-        },
-        false
-      )
+    setTimeout(() => {
+      try {
+        const newScanner = new Html5QrcodeScanner(
+          "qr-reader-camera",
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 },
+            videoConstraints: {
+                facingMode: "environment",
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
+            }
+          },
+          true // Verbose logging
+        );
+        scannerRef.current = newScanner;
+        newScanner.render(handleQRCodeSuccess, handleScannerError);
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        setError(`Failed to start camera scanner: ${errorMessage}`);
+        setScanMode('idle');
+      }
+    }, 100);
+  }
 
-      scannerRef.current.render(
-        (decodedText: string) => {
-          handleQRCodeSuccess(decodedText)
-        },
-        (errorMessage: string) => {
-          // Ignore scanning errors, they're normal
-        }
-      )
-    } catch (err) {
-      setError('Failed to start camera scanner')
-      setIsScanning(false)
+  const handleScannerError = (errorMessage: string) => {
+    // Verbose logging is on, so we will see all messages in the console.
+    // We don't need to display them all to the user.
+    console.log(`QR Scanner Message: ${errorMessage}`);
+  }
+
+  const stopCameraScanner = () => {
+    if (scannerRef.current) {
+      scannerRef.current.clear()
+        .then(() => {
+          setScanMode('idle');
+          scannerRef.current = null;
+        })
+        .catch(err => {
+          console.error("Failed to clear scanner", err);
+          setScanMode('idle');
+        });
     }
   }
 
   const handleQRCodeSuccess = (qrData: string) => {
-    try {
-      // Parse Fayda QR code
-      const parsedData = parseFaydaQR(qrData)
-      setScanResult(parsedData)
-      setIsScanning(false)
-      
-      // Stop scanner
-      if (scannerRef.current) {
-        scannerRef.current.clear()
+    if (qrData && qrData !== scanResult) {
+      setScanResult(qrData);
+      if(scannerRef.current) {
+        stopCameraScanner();
       }
-      
-      // Call parent callback
       onScan(qrData)
-    } catch (err) {
-      setError('Invalid Fayda ID QR code')
-      setIsScanning(false)
     }
   }
 
-  const parseFaydaQR = (qrData: string): FaydaQRData => {
-    // Remove whitespace and validate format
-    const cleanData = qrData.trim()
-    
-    if (!cleanData.startsWith('Fayda://')) {
-      throw new Error('Invalid Fayda QR code format')
-    }
-    
-    // Parse the QR data
-    const parts = cleanData.replace('Fayda://', '').split('/')
-    
-    if (parts.length < 4) {
-      throw new Error('Incomplete Fayda QR code data')
-    }
-    
-    const [fayda_id, name, other_info, timestamp] = parts
-    
-    // Validate Fayda ID format (allow alphanumeric)
-    if (!fayda_id || !fayda_id.trim()) {
-      throw new Error('Invalid Fayda ID format')
-    }
-    
-    return {
-      fayda_id,
-      name: decodeURIComponent(name),
-      other_info: decodeURIComponent(other_info),
-      timestamp
-    }
-  }
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-  const handleManualEntry = () => {
-    const faydaId = prompt('Enter Fayda ID manually:')
-    if (faydaId && faydaId.trim()) {
-      const mockQRData = `Fayda://${faydaId.trim()}/Manual Entry/Manual/${new Date().toISOString()}`
-      handleQRCodeSuccess(mockQRData)
-    }
-  }
+    setScanMode('file');
+    setError(null);
 
-  const handleRetry = () => {
+    const fileScanner = new Html5Qrcode("qr-reader-file", { verbose: false });
+    fileScanner.scanFile(file, false)
+      .then(decodedText => {
+        handleQRCodeSuccess(decodedText);
+      })
+      .catch(err => {
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        setError(`Error scanning file: ${errorMessage}`);
+        setScanMode('idle');
+      });
+  };
+
+  const triggerFileSelect = () => fileInputRef.current?.click();
+
+  const handleReset = () => {
     setScanResult(null)
     setError(null)
-    if (containerRef.current) {
-      startScanner()
-    }
+    setScanMode('idle');
   }
+
+  const renderIdleState = () => (
+    <div className="space-y-4">
+        <p className='text-center text-sm text-gray-600'>Choose a scanning method.</p>
+        <div className="flex flex-col sm:flex-row gap-4">
+            <Button onClick={startCameraScanner} className="flex-1">
+                <Camera className="w-4 h-4 mr-2" />
+                Scan with Camera
+            </Button>
+            <Button onClick={triggerFileSelect} variant="secondary" className="flex-1">
+                <Upload className="w-4 h-4 mr-2" />
+                Scan from File
+            </Button>
+        </div>
+        <Button onClick={onClose} variant="outline" className="w-full">Cancel</Button>
+    </div>
+  );
+
+  const renderCameraState = () => (
+    <div className="space-y-4 text-center">
+        <div id="qr-reader-camera" className="w-full rounded-lg border-4 border-dashed border-blue-500 p-2" />
+        <p className="text-sm text-gray-700 font-medium">Place the QR code inside the box.</p>
+        <p className="text-xs text-gray-500">Ensure the image is clear and well-lit.</p>
+        <Button onClick={stopCameraScanner} variant="outline" className="w-full">Cancel Scan</Button>
+    </div>
+  );
+
+  const renderFileState = () => (
+    <div className="text-center space-y-4 p-4">
+        <p>Processing file...</p>
+    </div>
+  );
+
+  const renderResultState = () => (
+    <div className="space-y-4">
+      <Alert variant={error ? "destructive" : "default"}>
+        {error ? <AlertTriangle className="h-4 w-4" /> : <CheckCircle className="h-4 w-4" />}
+        <AlertDescription>
+          {error ? error : "QR Code scanned successfully. Processing..."}
+        </AlertDescription>
+      </Alert>
+      <div className="flex gap-2">
+        <Button onClick={handleReset} variant="outline" className="w-full">
+          Scan Again
+        </Button>
+      </div>
+    </div>
+  );
 
   return (
     <Card className="w-full max-w-md mx-auto">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <QrCode className="w-5 h-5" />
-          Scan Fayda ID Card
+          Emergency QR Code Scanner
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {error && (
-          <Alert variant="destructive">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-
-        {scanResult ? (
-          <div className="space-y-4">
-            <Alert>
-              <CheckCircle className="h-4 w-4" />
-              <AlertDescription>
-                <strong>QR Code Scanned Successfully!</strong>
-                <br />
-                Fayda ID: {scanResult.fayda_id}
-                <br />
-                Name: {scanResult.name}
-              </AlertDescription>
-            </Alert>
-            <div className="flex gap-2">
-              <Button onClick={handleRetry} variant="outline">
-                Scan Again
-              </Button>
-              <Button onClick={onClose}>
-                Continue
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="text-center">
-              <Camera className="w-12 h-12 mx-auto mb-2 text-gray-400" />
-              <p className="text-sm text-gray-600 mb-4">
-                Position the Fayda ID card QR code within the scanner frame
-              </p>
-            </div>
-            
-            <div 
-              ref={containerRef}
-              id="qr-reader"
-              className="w-full"
-            />
-            
-            <div className="flex gap-2">
-              <Button onClick={handleManualEntry} variant="outline" className="flex-1">
-                Manual Entry
-              </Button>
-              <Button onClick={onClose} variant="outline">
-                <X className="w-4 h-4" />
-              </Button>
-            </div>
-          </div>
-        )}
+      <CardContent>
+        {scanResult || error ? renderResultState() :
+            scanMode === 'idle' ? renderIdleState() :
+            scanMode === 'camera' ? renderCameraState() :
+            renderFileState()
+        }
+        <div id="qr-reader-file" style={{ display: 'none' }} />
+        <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            style={{ display: 'none' }}
+            accept="image/*"
+        />
       </CardContent>
     </Card>
   )
-} 
+}

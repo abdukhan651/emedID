@@ -719,7 +719,7 @@ def get_all_verification_requests(request):
             )
         
         # Order by submitted date (newest first)
-        queryset = queryset.order_by('-submitted_at')
+        queryset = queryset.order_by('-created_at')
         
         # Pagination
         paginator = StandardResultsSetPagination()
@@ -2527,7 +2527,7 @@ def export_verifications(request):
             queryset = queryset.filter(submitted_at__date__lte=end_date)
         
         # Order by submitted_at (newest first)
-        queryset = queryset.order_by('-submitted_at')
+        queryset = queryset.order_by('-created_at')
         
         # Create CSV response
         response = HttpResponse(content_type='text/csv')

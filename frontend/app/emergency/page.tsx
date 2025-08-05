@@ -137,29 +137,29 @@ export default function EmergencyAccess() {
 
   const extractFaydaIdFromQR = (qrData: string): string | null => {
     try {
-      // Parse Fayda QR code format: Fayda://{fayda_id}/{name}/{other_info}/{timestamp}
-      const cleanData = qrData.trim()
-      
-      if (!cleanData.startsWith('Fayda://')) {
-        return null
+      // Split the string by colons
+      const parts = qrData.split(':');
+  
+      // Find the index of the part that starts with 'A'
+      const faydaIdIndex = parts.findIndex(part => part.startsWith('A'));
+  
+      // If 'A' is found, and there's a value after it
+      if (faydaIdIndex !== -1 && faydaIdIndex + 1 < parts.length) {
+        // The Fayda ID is the part following 'A'
+        let faydaId = parts[faydaIdIndex + 1];
+        
+        // Find the index of 'D' to correctly slice the ID
+        const dIndex = parts.findIndex(part => part.startsWith('D'));
+        if (dIndex !== -1) {
+          faydaId = parts.slice(faydaIdIndex + 1, dIndex).join(':');
+        }
+        
+        return faydaId;
       }
-      
-      const parts = cleanData.replace('Fayda://', '').split('/')
-      
-      if (parts.length < 4) {
-        return null
-      }
-      
-      const faydaId = parts[0]
-      
-      // Validate Fayda ID format (allow alphanumeric)
-      if (!faydaId || !faydaId.trim()) {
-        return null
-      }
-      
-      return faydaId
+  
+      return null;
     } catch {
-      return null
+      return null;
     }
   }
 

@@ -17,7 +17,6 @@ import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
-  const [isDemoMode, setIsDemoMode] = useState(false)
   const [defaultTab, setDefaultTab] = useState("biometric")
   const [showDemoAlert, setShowDemoAlert] = useState(false)
   const [emedId, setEmedId] = useState("")
@@ -27,23 +26,12 @@ export default function LoginPage() {
   const searchParams = useSearchParams()
 
   useEffect(() => {
-    // Check if we're in demo mode
-    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-    setIsDemoMode(isLocalhost)
-
     // Get mode from URL params
     const mode = searchParams.get('mode')
     if (mode === 'fayda') {
       setDefaultTab("fayda")
-      // Auto-trigger Fayda login in production
-      if (!isLocalhost) {
-        handleFaydaLogin()
-      } else {
-        setShowDemoAlert(true)
-      }
     } else if (mode === 'biometric') {
       setDefaultTab("biometric")
-      setShowDemoAlert(true)
     } else if (mode === 'emedid') {
       setDefaultTab("emedid")
     }
@@ -55,36 +43,30 @@ export default function LoginPage() {
     setTimeout(async () => {
       setIsLoading(false)
       
-      // For demo mode, simulate successful login and check PIN
-      try {
-        // In real implementation, this would be the actual biometric auth result
-        const mockAccessToken = 'mock_biometric_token_' + Date.now()
-        localStorage.setItem('access_token', mockAccessToken)
+      // In real implementation, this would be the actual biometric auth result
+      const mockAccessToken = 'mock_biometric_token_' + Date.now()
+      localStorage.setItem('access_token', mockAccessToken)
+      
+      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
+      const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
+        headers: {
+          'Authorization': `Bearer ${mockAccessToken}`,
+          'Content-Type': 'application/json',
+        },
+      })
+      
+      if (pinCheckResponse.ok) {
+        const pinData = await pinCheckResponse.json()
+        console.log('PIN check after biometric login:', pinData) // Debug log
         
-        const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
-        const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
-          headers: {
-            'Authorization': `Bearer ${mockAccessToken}`,
-            'Content-Type': 'application/json',
-          },
-        })
-        
-        if (pinCheckResponse.ok) {
-          const pinData = await pinCheckResponse.json()
-          console.log('PIN check after biometric login:', pinData) // Debug log
-          
-          // If user doesn't have a PIN set, redirect to PIN setup
-          if (pinData.success && pinData.data && !pinData.data.pin_set) {
-            console.log('No PIN set after biometric login, redirecting to PIN setup') // Debug log
-            router.push('/auth/pin-setup')
-          } else {
-            router.push('/auth/role-selection')
-          }
+        // If user doesn't have a PIN set, redirect to PIN setup
+        if (pinData.success && pinData.data && !pinData.data.pin_set) {
+          console.log('No PIN set after biometric login, redirecting to PIN setup') // Debug log
+          router.push('/auth/pin-setup')
         } else {
           router.push('/auth/role-selection')
         }
-      } catch (error) {
-        console.error('Error checking PIN after biometric login:', error)
+      } else {
         router.push('/auth/role-selection')
       }
     }, 2000)
@@ -145,36 +127,30 @@ export default function LoginPage() {
     setTimeout(async () => {
       setIsLoading(false)
       
-      // For demo mode, simulate successful login and check PIN
-      try {
-        // In real implementation, this would be the actual phone OTP auth result
-        const mockAccessToken = 'mock_phone_token_' + Date.now()
-        localStorage.setItem('access_token', mockAccessToken)
+      // In real implementation, this would be the actual phone OTP auth result
+      const mockAccessToken = 'mock_phone_token_' + Date.now()
+      localStorage.setItem('access_token', mockAccessToken)
+      
+      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
+      const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
+        headers: {
+          'Authorization': `Bearer ${mockAccessToken}`,
+          'Content-Type': 'application/json',
+        },
+      })
+      
+      if (pinCheckResponse.ok) {
+        const pinData = await pinCheckResponse.json()
+        console.log('PIN check after phone OTP login:', pinData) // Debug log
         
-        const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
-        const pinCheckResponse = await fetch(`${API_BASE_URL}/api/users/my-emed-id/`, {
-          headers: {
-            'Authorization': `Bearer ${mockAccessToken}`,
-            'Content-Type': 'application/json',
-          },
-        })
-        
-        if (pinCheckResponse.ok) {
-          const pinData = await pinCheckResponse.json()
-          console.log('PIN check after phone OTP login:', pinData) // Debug log
-          
-          // If user doesn't have a PIN set, redirect to PIN setup
-          if (pinData.success && pinData.data && !pinData.data.pin_set) {
-            console.log('No PIN set after phone OTP login, redirecting to PIN setup') // Debug log
-            router.push('/auth/pin-setup')
-          } else {
-            router.push('/auth/role-selection')
-          }
+        // If user doesn't have a PIN set, redirect to PIN setup
+        if (pinData.success && pinData.data && !pinData.data.pin_set) {
+          console.log('No PIN set after phone OTP login, redirecting to PIN setup') // Debug log
+          router.push('/auth/pin-setup')
         } else {
           router.push('/auth/role-selection')
         }
-      } catch (error) {
-        console.error('Error checking PIN after phone OTP login:', error)
+      } else {
         router.push('/auth/role-selection')
       }
     }, 2000)
@@ -201,24 +177,8 @@ export default function LoginPage() {
           </div>
           <h1 className="text-2xl font-bold text-gray-900">Login to eMedID</h1>
           <p className="text-gray-600">Secure access to your health records</p>
-          
-          {isDemoMode && (
-            <Badge variant="secondary" className="mt-2">
-              Demo Mode
-            </Badge>
-          )}
         </div>
-
-        {/* Demo Alert */}
-        {showDemoAlert && isDemoMode && (
-          <Alert className="mb-6">
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              <strong>Demo Mode:</strong> Biometric authentication is simulated. Fayda OIDC uses real authentication.
-            </AlertDescription>
-          </Alert>
-        )}
-
+      </div>
         {/* Error Alert */}
         {error && (
           <Alert className="mb-6" variant="destructive">
@@ -226,6 +186,12 @@ export default function LoginPage() {
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
+
+        <Card className="mb-6 w-full max-w-md">
+          <CardContent className="text-center py-4">
+            <p className="text-sm text-gray-700">If you already have an account, login with eMedID or phone.</p>
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>
@@ -414,11 +380,7 @@ export default function LoginPage() {
                     )}
                   </Button>
                   
-                  {isDemoMode && (
-                    <p className="text-xs text-gray-500 mt-2">
-                      Real Fayda OIDC authentication - biometric is simulated
-                    </p>
-                  )}
+                  
                 </div>
               </TabsContent>
             </Tabs>
@@ -441,6 +403,6 @@ export default function LoginPage() {
         </p>
       </div>
     </div>
-    </div>
+    
   )
 }

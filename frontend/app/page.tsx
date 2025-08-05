@@ -13,16 +13,8 @@ import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
 export default function WelcomePage() {
   const [selectedLanguage, setSelectedLanguage] = useState("english")
-  const [isDemoMode, setIsDemoMode] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const router = useRouter()
-
-  // Detect demo mode (for hackathon)
-  useEffect(() => {
-    // Check if we're in demo mode (localhost or specific environment)
-    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-    setIsDemoMode(isLocalhost)
-  }, [])
 
   const languages = [
     { value: "english", label: "English", flag: "🇺🇸" },
@@ -57,31 +49,13 @@ export default function WelcomePage() {
   const handleFaydaLogin = async () => {
     setIsLoading(true)
     try {
-      // Try Fayda OIDC first
-      if (isDemoMode) {
-        // In demo mode, show a message and fallback to biometric
-        setTimeout(() => {
-          setIsLoading(false)
-          router.push("/auth/login?mode=biometric")
-        }, 1000)
-      } else {
-        // In production, redirect to Fayda OIDC
-        router.push("/auth/login?mode=fayda")
-      }
+      router.push("/auth/login?mode=fayda")
     } catch (error) {
       console.error('Fayda login error:', error)
       setIsLoading(false)
       // Fallback to biometric
       router.push("/auth/login?mode=biometric")
     }
-  }
-
-  const handleDemoLogin = () => {
-    setIsLoading(true)
-    setTimeout(() => {
-      setIsLoading(false)
-      router.push("/auth/login?mode=biometric")
-    }, 500)
   }
 
   const handleEmergencyAccess = () => {
@@ -97,17 +71,7 @@ export default function WelcomePage() {
         </div>
       </div>
 
-      {/* Demo Mode Banner */}
-      {isDemoMode && (
-        <div className="bg-yellow-100 border-b border-yellow-200">
-          <div className="container mx-auto px-4 py-2">
-            <div className="flex items-center justify-center gap-2 text-yellow-800">
-              <AlertCircle className="w-4 h-4" />
-              <span className="text-sm font-medium">Demo Mode - Using Biometric Authentication</span>
-            </div>
-          </div>
-        </div>
-      )}
+      
 
       <div className="container mx-auto px-4 py-8">
         {/* Header */}
@@ -147,7 +111,7 @@ export default function WelcomePage() {
           {features.map((feature, index) => (
             <Card key={index} className={`text-center transition-all duration-200 hover:shadow-lg ${feature.highlight ? 'ring-2 ring-blue-200 bg-blue-50' : ''}`}>
               <CardHeader>
-                <div className={`w-12 h-12 ${feature.highlight ? 'bg-blue-600' : 'bg-gray-100'} rounded-full flex items-center justify-center mx-auto mb-4`}>
+                <div className={`w-12 h-12 ${feature.highlight ? 'bg-blue-600' : 'bg-gray-100'} rounded-full flex items-center justify-center mx-auto mb-2`}>
                   <feature.icon className={`w-6 h-6 ${feature.highlight ? 'text-white' : 'text-gray-600'}`} />
                 </div>
                 <CardTitle className="text-lg flex items-center justify-center gap-2">
@@ -175,29 +139,16 @@ export default function WelcomePage() {
                 {isLoading ? (
                   <div className="flex items-center gap-2">
                     <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                    {isDemoMode ? "Starting Demo..." : "Connecting to Fayda..."}
+                    Connecting to Fayda...
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
                     <Shield className="w-5 h-5" />
-                    {isDemoMode ? "Start Demo Login" : "Login with Fayda ID"}
+                    Login with Fayda ID
                     <ArrowRight className="w-4 h-4" />
                   </div>
                 )}
               </Button>
-              
-              {isDemoMode && (
-                <Button 
-                  size="lg" 
-                  variant="outline" 
-                  className="px-8 py-3 text-lg"
-                  onClick={handleDemoLogin}
-                  disabled={isLoading}
-                >
-                  <Fingerprint className="w-5 h-5 mr-2" />
-                  Quick Demo
-                </Button>
-              )}
             </div>
             
             <div className="flex items-center justify-center gap-4 text-sm text-gray-500">

@@ -974,7 +974,7 @@ export default function AdminDashboard() {
                                 <h4 className="font-medium">{user.first_name} {user.last_name}</h4>
                                 <p className="text-sm text-gray-600">{user.email}</p>
                               </div>
-                              <Badge variant="outline">{user.roles?.[0] || 'No Role'}</Badge>
+                              <Badge variant="outline">{user.roles?.[0]?.title || 'No Role'}</Badge>
                               <Badge variant={user.is_active ? "default" : "secondary"}>
                                 {user.is_active ? "Active" : "Inactive"}
                               </Badge>
@@ -1209,7 +1209,7 @@ export default function AdminDashboard() {
                               </Badge>
                             </div>
                             <div className="text-sm text-gray-500 mt-1">
-                              Submitted: {new Date(verification.submitted_at).toLocaleDateString()} • 
+                              Submitted: {new Date(verification.created_at).toLocaleDateString()} • 
                               {verification.reviewed_at && ` Reviewed: ${new Date(verification.reviewed_at).toLocaleDateString()}`}
                               {verification.documents?.length > 0 && ` • Documents: ${verification.documents.length}`}
                             </div>

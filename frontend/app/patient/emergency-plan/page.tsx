@@ -188,11 +188,11 @@ export default function EmergencyPlanPage() {
     }
   }
 
-  const handleSaveEmergencyPlan = async () => {
+  const handleSaveEmergencyPlan = async (dataToSave = formData) => {
     try {
       setIsSaving(true)
       
-      console.log('Saving emergency plan with data:', formData) // Debug log
+      console.log('Saving emergency plan with data:', dataToSave) // Debug log
       
       let response
       if (emergencyPlan && emergencyPlan.id && emergencyPlan.id !== '') {
@@ -200,14 +200,14 @@ export default function EmergencyPlanPage() {
         const planId = parseInt(emergencyPlan.id.toString())
         if (isNaN(planId)) {
           console.log('Invalid plan ID, creating new plan') // Debug log
-          response = await apiService.createEmergencyPlan(formData)
+          response = await apiService.createEmergencyPlan(dataToSave)
         } else {
           console.log('Updating emergency plan with ID:', planId) // Debug log
-          response = await apiService.updateEmergencyPlan(planId, formData)
+          response = await apiService.updateEmergencyPlan(planId, dataToSave)
         }
       } else {
         console.log('Creating new emergency plan') // Debug log
-        response = await apiService.createEmergencyPlan(formData)
+        response = await apiService.createEmergencyPlan(dataToSave)
       }
       
       console.log('Save response:', response) // Debug log
@@ -375,8 +375,11 @@ export default function EmergencyPlanPage() {
       setPendingEmergencyAccess(true)
       setShowConsentDialog(true)
     } else {
-      // Directly disable emergency access
-      setFormData(prev => ({ ...prev, allow_emergency_access: false }))
+      // Directly disable emergency access and save
+      const updatedFormData = { ...formData, allow_emergency_access: false };
+      setFormData(updatedFormData);
+      // Automatically save this change
+      handleSaveEmergencyPlan(updatedFormData);
     }
   }
 
@@ -490,7 +493,7 @@ export default function EmergencyPlanPage() {
                   <Button variant="outline" onClick={() => setIsEditing(false)}>
                     Cancel
                   </Button>
-                  <Button onClick={handleSaveEmergencyPlan} disabled={isSaving}>
+                  <Button onClick={() => handleSaveEmergencyPlan()} disabled={isSaving}>
                     {isSaving ? (
                       <>
                         <Loader2 className="w-4 h-4 mr-2 animate-spin" />
