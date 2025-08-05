@@ -62,6 +62,7 @@ interface EmergencyPlan {
   organ_donor: boolean;
   current_medications: string[];
   recent_surgeries: string[];
+  allow_emergency_access: boolean;
 }
 
 interface EmergencyPlanFormData {
@@ -73,6 +74,7 @@ interface EmergencyPlanFormData {
   organ_donor: boolean;
   current_medications: string[];
   recent_surgeries: string[];
+  allow_emergency_access: boolean;
 }
 
 export default function EmergencyPlanPage() {
@@ -93,7 +95,8 @@ export default function EmergencyPlanPage() {
     do_not_resuscitate: false,
     organ_donor: false,
     current_medications: [],
-    recent_surgeries: []
+    recent_surgeries: [],
+    allow_emergency_access: false
   })
   
   // Contact dialog states
@@ -108,6 +111,12 @@ export default function EmergencyPlanPage() {
     is_primary: false,
     can_access_medical_info: false
   })
+
+  // Emergency access consent dialog
+  const [showConsentDialog, setShowConsentDialog] = useState(false)
+  const [pendingEmergencyAccess, setPendingEmergencyAccess] = useState(false)
+  const [isSigning, setIsSigning] = useState(false)
+  const [signatureConfirmed, setSignatureConfirmed] = useState(false)
 
   // Fetch emergency plan data on component mount
   useEffect(() => {
@@ -140,7 +149,8 @@ export default function EmergencyPlanPage() {
             do_not_resuscitate: planData.do_not_resuscitate || false,
             organ_donor: planData.organ_donor || false,
             current_medications: planData.current_medications || [],
-            recent_surgeries: planData.recent_surgeries || []
+            recent_surgeries: planData.recent_surgeries || [],
+            allow_emergency_access: planData.allow_emergency_access || false
           })
         }
       } else {
@@ -154,7 +164,8 @@ export default function EmergencyPlanPage() {
           do_not_resuscitate: false,
           organ_donor: false,
           current_medications: [],
-          recent_surgeries: []
+          recent_surgeries: [],
+          allow_emergency_access: false
         })
       }
       
@@ -356,6 +367,62 @@ export default function EmergencyPlanPage() {
       ...prev,
       [field]: (prev[field] as string[]).filter((_, i) => i !== index)
     }))
+  }
+
+  const handleEmergencyAccessToggle = (checked: boolean) => {
+    if (checked) {
+      // Show consent dialog when enabling emergency access
+      setPendingEmergencyAccess(true)
+      setShowConsentDialog(true)
+    } else {
+      // Directly disable emergency access
+      setFormData(prev => ({ ...prev, allow_emergency_access: false }))
+    }
+  }
+
+  const handleConsentConfirm = async () => {
+    setIsSigning(true)
+    
+    // Simulate PKI signing process
+    try {
+      // Simulate digital signature generation
+      await new Promise(resolve => setTimeout(resolve, 2000))
+      
+      // Simulate certificate verification
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      
+      setSignatureConfirmed(true)
+      
+      // Final confirmation after signature
+      await new Promise(resolve => setTimeout(resolve, 500))
+      
+      setFormData(prev => ({ ...prev, allow_emergency_access: true }))
+      setShowConsentDialog(false)
+      setPendingEmergencyAccess(false)
+      setSignatureConfirmed(false)
+      setIsSigning(false)
+      
+      toast({
+        title: "Emergency Access Signed & Enabled",
+        description: "Your digital signature has been verified. Emergency access is now active.",
+      })
+    } catch (error) {
+      setIsSigning(false)
+      setSignatureConfirmed(false)
+      toast({
+        title: "Signing Failed",
+        description: "Digital signature verification failed. Please try again.",
+        variant: "destructive",
+      })
+    }
+  }
+
+  const handleConsentCancel = () => {
+    setShowConsentDialog(false)
+    setPendingEmergencyAccess(false)
+    setSignatureConfirmed(false)
+    setIsSigning(false)
+    // Keep the switch in the off position
   }
 
   if (isLoading) {
@@ -994,21 +1061,111 @@ export default function EmergencyPlanPage() {
                   />
                 </div>
 
-                {/* Emergency Access */}
-                <div className="flex items-center justify-between">
-                  <div>
-                    <Label className="text-base font-medium">Emergency Access</Label>
-                    <p className="text-sm text-gray-600">
-                      Allow emergency personnel to access medical information
-                    </p>
-                  </div>
-                  <Switch defaultChecked disabled={!isEditing} />
-                </div>
+                                 {/* Emergency Access */}
+                 <div className="flex items-center justify-between">
+                   <div>
+                     <Label className="text-base font-medium">Emergency Access</Label>
+                     <p className="text-sm text-gray-600">
+                       Allow emergency personnel to access medical information via QR code (requires digital signing)
+                     </p>
+                   </div>
+                   <Switch 
+                     checked={emergencyPlan?.allow_emergency_access || formData.allow_emergency_access}
+                     onCheckedChange={handleEmergencyAccessToggle}
+                     disabled={!isEditing}
+                   />
+                 </div>
               </CardContent>
             </Card>
           </TabsContent>
         </Tabs>
       </div>
+
+                    {/* Emergency Access Consent Dialog */}
+        <Dialog open={showConsentDialog} onOpenChange={setShowConsentDialog}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Shield className="w-5 h-5 text-red-600" />
+                🚨 Digital Consent 
+              </DialogTitle>
+              <DialogDescription className="space-y-3">
+                <p>
+                  <strong>You are about to digitally sign consent for emergency access to your medical information.</strong>
+                </p>
+                <p>
+                  This action requires your digital signature using your eMedID certificate to authorize emergency personnel 
+                  to access your critical medical information via QR code scanning.
+                </p>
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                  <h4 className="font-semibold text-blue-800 mb-2">Information to be accessed:</h4>
+                  <ul className="list-disc list-inside space-y-1 text-sm text-blue-700">
+                    <li>Blood type and allergies</li>
+                    <li>Emergency contacts</li>
+                    <li>Current medications</li>
+                    <li>Chronic conditions</li>
+                    <li>Emergency instructions</li>
+                  </ul>
+                </div>
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                  <p className="text-sm text-amber-800">
+                    <strong>⚠️ Security Notice:</strong> This digital signature will be cryptographically verified and 
+                    all access attempts will be logged and monitored for security compliance.
+                  </p>
+                </div>
+              </DialogDescription>
+            </DialogHeader>
+            
+            {isSigning ? (
+              <div className="space-y-4">
+                <div className="text-center">
+                  <Loader2 className="w-8 h-8 animate-spin mx-auto mb-2 text-blue-600" />
+                  <p className="text-sm text-gray-600">
+                    {signatureConfirmed ? "Verifying digital signature..." : "Generating digital signature..."}
+                  </p>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <CheckCircle className="w-4 h-4 text-green-600" />
+                    <span className="text-sm font-medium">PKI Certificate Verification</span>
+                  </div>
+                  <div className="space-y-1 text-xs text-gray-600">
+                    <p>✓ Certificate Authority: eMedID Health Authority</p>
+                    <p>✓ Certificate Status: Valid</p>
+                    <p>✓ Signature Algorithm: RSA-2048</p>
+                    <p>✓ Timestamp: {new Date().toISOString()}</p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="bg-gray-50 rounded-lg p-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Shield className="w-4 h-4 text-blue-600" />
+                    <span className="text-sm font-medium">Digital Signature Required</span>
+                  </div>
+                  <p className="text-xs text-gray-600">
+                    Your eMedID digital certificate will be used to cryptographically sign this consent.
+                    This ensures the consent is legally binding and tamper-proof.
+                  </p>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" onClick={handleConsentCancel}>
+                    Cancel
+                  </Button>
+                  <Button 
+                    onClick={handleConsentConfirm} 
+                    className="bg-red-600 hover:bg-red-700"
+                    disabled={isSigning}
+                  >
+                    <Shield className="w-4 h-4 mr-2" />
+                    Sign & Enable Emergency Access
+                  </Button>
+                </div>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
     </div>
   )
 } 

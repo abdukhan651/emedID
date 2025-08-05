@@ -1,9 +1,12 @@
 import json
 import random
 from datetime import datetime, timedelta
+from typing import Dict, Optional, Any
 from django.utils import timezone
 from django.db.models import Q
-from .models import Patient, HealthMetric, SymptomLog
+from .models import Patient, HealthMetric, SymptomLog, EmergencyPlan, EmergencyContact, HealthcareFacility
+from django.conf import settings
+from django.core.exceptions import ValidationError
 
 class AIHealthService:
     """Service for AI-powered health analysis and recommendations"""
@@ -365,3 +368,99 @@ class ConsentService:
         
         # Log consent revocation - moved to users app
         pass 
+
+class FaydaQRService:
+    """Service for parsing and validating Fayda ID card QR codes"""
+    
+    @staticmethod
+    def parse_fayda_qr(qr_data: str) -> Dict[str, Any]:
+        """
+        Parse existing Fayda ID card QR code
+        Expected format: Fayda://{fayda_id}/{name}/{other_info}/{timestamp}
+        """
+        try:
+            # Remove any whitespace and validate format
+            qr_data = qr_data.strip()
+            
+            # Check if it's a Fayda QR code
+            if not qr_data.startswith('Fayda://'):
+                raise ValidationError("Invalid Fayda QR code format")
+            
+            # Parse the QR data
+            parts = qr_data.replace('Fayda://', '').split('/')
+            
+            if len(parts) < 4:
+                raise ValidationError("Incomplete Fayda QR code data")
+            
+            fayda_id = parts[0]
+            name = parts[1]
+            other_info = parts[2]
+            timestamp = parts[3]
+            
+            # Validate Fayda ID format (allow alphanumeric)
+            if not fayda_id or not fayda_id.strip():
+                raise ValidationError("Invalid Fayda ID format")
+            
+            # Parse timestamp
+            try:
+                qr_timestamp = datetime.fromisoformat(timestamp.replace('T', ' '))
+            except ValueError:
+                raise ValidationError("Invalid timestamp in QR code")
+            
+            return {
+                'fayda_id': fayda_id,
+                'name': name,
+                'other_info': other_info,
+                'timestamp': qr_timestamp,
+                'qr_data': qr_data
+            }
+            
+        except Exception as e:
+            raise ValidationError(f"Failed to parse Fayda QR code: {str(e)}")
+    
+    @staticmethod
+    def validate_fayda_id(identifier: str) -> bool:
+        """Check if Fayda ID or eMedID is valid and active"""
+        try:
+            if not identifier or not identifier.strip():
+                return False
+            
+            from users.models import User
+            try:
+                # Try to find by fayda_id first
+                user = User.objects.get(fayda_id=identifier.strip())
+                return user.is_active
+            except User.DoesNotExist:
+                try:
+                    # If not found by fayda_id, try by emed_id
+                    user = User.objects.get(emed_id=identifier.strip())
+                    return user.is_active
+                except User.DoesNotExist:
+                    return False
+                
+        except Exception:
+            return False
+    
+    @staticmethod
+    def get_patient_by_fayda_id(identifier: str) -> Optional[Patient]:
+        """Get patient by Fayda ID or eMedID"""
+        try:
+            from users.models import User
+            try:
+                user = User.objects.get(fayda_id=identifier)
+            except User.DoesNotExist:
+                user = User.objects.get(emed_id=identifier)
+            return user.patient_profile
+        except (User.DoesNotExist, AttributeError):
+            return None
+    
+    @staticmethod
+    def check_emergency_consent(patient: Patient) -> bool:
+        """Check if patient has enabled emergency access"""
+        try:
+            # Check emergency plan consent
+            if hasattr(patient, 'emergency_plan'):
+                return patient.emergency_plan.allow_emergency_access
+            return False
+        except Exception:
+            return False 

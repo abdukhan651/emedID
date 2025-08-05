@@ -13,6 +13,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateNumbers, RSAPublicNumbers
 from django.db import models
+from django.utils.timezone import utc
+from rest_framework_simplejwt.tokens import AccessToken
+from users.models import UserRole, RoleVerificationRequest, RoleVerificationDocument
 
 class FaydaOIDCService:
     """Service for handling Fayda OIDC authentication"""

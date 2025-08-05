@@ -9,7 +9,7 @@ class UserChangeForm(forms.ModelForm):
     
     class Meta:
         model = User
-        fields = ('username', 'first_name', 'last_name', 'email', 'is_active', 'is_staff', 'is_superuser', 'groups', 'fayda_id', 'fayda_verified', 'fayda_verification_date', 'biometric_hash', 'phone_number', 'date_of_birth', 'profile_picture', 'address', 'emergency_contact', 'data_consent', 'consent_date')
+        fields = ('username', 'first_name', 'last_name', 'email', 'is_active', 'is_staff', 'is_superuser', 'groups', 'fayda_id',  'fayda_verified', 'fayda_verification_date', 'biometric_hash', 'phone_number', 'date_of_birth', 'profile_picture', 'address', 'emergency_contact', 'data_consent', 'consent_date')
         # Note: password field is excluded for updates since users authenticate via OIDC
         
     def __init__(self, *args, **kwargs):
@@ -48,7 +48,7 @@ class UserAdmin(admin.ModelAdmin):
     
     fieldsets = (
         (None, {'fields': ('username',)}),  # Remove password field for updates
-        ('Personal info', {'fields': ('first_name', 'last_name', 'email')}),
+        ('Personal info', {'fields': ('first_name', 'last_name', 'email', 'emed_id')}),
         ('Permissions', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups')}),
         ('Important dates', {'fields': ('last_login', 'date_joined')}),
         ('Fayda Integration', {

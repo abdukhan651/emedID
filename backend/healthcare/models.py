@@ -557,6 +557,9 @@ class EmergencyPlan(models.Model):
     current_medications = models.JSONField(default=list, blank=True)
     recent_surgeries = models.JSONField(default=list, blank=True)
     
+    # Emergency access consent
+    allow_emergency_access = models.BooleanField(default=False, help_text="Patient consent for emergency personnel to access medical information via QR code")
+    
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -1,7 +1,7 @@
 from rest_framework import status, generics, viewsets
 from rest_framework.decorators import api_view, permission_classes, action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
 from django.db.models import Q, Count
@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 import json
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
+from rest_framework.exceptions import ValidationError
 
 from .models import (
     HealthcareFacility, FacilityStaff, Patient, MedicalRecord, HealthMetric, 
@@ -30,8 +31,8 @@ from .serializers import (
     FacilityRoleVerificationRequestSerializer, FacilityStaffApprovalSerializer, PatientListSerializer
 )
 from rest_framework.views import APIView
-from .services import AIHealthService, EmergencyService
-from users.services import AuditService
+from .services import AIHealthService, EmergencyService, FaydaQRService
+from users.services import AuditService, EmergencyAccessService
 from users.decorators import audit_log, audit_data_access
 
 User = get_user_model()
@@ -1599,6 +1600,21 @@ class EmergencyPlanViewSet(viewsets.ModelViewSet):
                 raise serializers.ValidationError("Patient is required for healthcare providers")
             serializer.save()
 
+    def perform_update(self, serializer):
+        """Ensure patient can only update their own emergency plan"""
+        user = self.request.user
+        if user.has_role('patient'):
+            try:
+                patient = Patient.objects.get(user=user)
+                if serializer.instance.patient != patient:
+                    raise serializers.ValidationError("You can only update your own emergency plan.")
+                serializer.save()
+            except Patient.DoesNotExist:
+                raise serializers.ValidationError("Patient profile not found.")
+        else:
+            # Allow other roles (e.g., admin) to update any emergency plan
+            serializer.save()
+
 class SymptomLogViewSet(viewsets.ModelViewSet):
     """ViewSet for symptom logs"""
     serializer_class = SymptomLogSerializer
@@ -2109,3 +2125,199 @@ def provider_facility_patients(request):
 
     serializer = PatientListSerializer(patients, many=True)
     return Response(serializer.data)
+
+@api_view(['POST'])
+@permission_classes([AllowAny])  # Allow emergency access without authentication
+def validate_fayda_id(request):
+    """Validate Fayda ID and check emergency access consent"""
+    try:
+        data = request.data
+        fayda_id = data.get('fayda_id')
+        accessor_id = data.get('accessor_id', 'emergency_personnel')
+        location = data.get('location', 'Unknown')
+        reason = data.get('reason', 'Emergency access')
+        
+        if not fayda_id:
+            return Response({
+                'success': False,
+                'error': 'Fayda ID is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Validate Fayda ID
+        if not FaydaQRService.validate_fayda_id(fayda_id):
+            return Response({
+                'success': False,
+                'error': 'Invalid or inactive Fayda ID'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Get patient
+        patient = FaydaQRService.get_patient_by_fayda_id(fayda_id)
+        if not patient:
+            return Response({
+                'success': False,
+                'error': 'Patient not found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Check emergency consent
+        consent_granted = FaydaQRService.check_emergency_consent(patient)
+        
+        # Log access attempt
+        try:
+            from users.models import EmergencyAccessLog
+            EmergencyAccessLog.objects.create(
+                patient=patient.user,
+                accessed_by=None,  # Anonymous emergency access
+                emergency_type='fayda_qr_access',
+                access_time=timezone.now(),
+                location=location,
+                reason=reason,
+                consent_granted=consent_granted,
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT', '')
+            )
+        except Exception as e:
+            # Log error but don't fail the request
+            print(f"Failed to log emergency access: {e}")
+        
+        return Response({
+            'success': True,
+            'fayda_id': fayda_id,
+            'patient_name': patient.user.get_full_name(),
+            'consent_granted': consent_granted,
+            'message': 'Fayda ID validated successfully'
+        })
+        
+    except Exception as e:
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def emergency_access_by_fayda(request, fayda_id):
+    """Get emergency patient info by Fayda ID"""
+    try:
+        # Validate Fayda ID
+        if not FaydaQRService.validate_fayda_id(fayda_id):
+            return Response({
+                'success': False,
+                'error': 'Invalid or inactive Fayda ID'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Get patient
+        patient = FaydaQRService.get_patient_by_fayda_id(fayda_id)
+        if not patient:
+            return Response({
+                'success': False,
+                'error': 'Patient not found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Check emergency consent
+        consent_granted = FaydaQRService.check_emergency_consent(patient)
+        
+        if not consent_granted:
+            return Response({
+                'success': False,
+                'error': 'Emergency access not enabled by patient',
+                'consent_granted': False
+            }, status=status.HTTP_403_FORBIDDEN)
+        
+        # Get emergency plan
+        try:
+            emergency_plan = patient.emergency_plan
+        except EmergencyPlan.DoesNotExist:
+            emergency_plan = None
+        
+        # Get emergency contacts
+        emergency_contacts = EmergencyContact.objects.filter(patient=patient)
+        
+        # Prepare emergency data
+        emergency_data = {
+            'fayda_id': fayda_id,
+            'patient_name': patient.user.get_full_name(),
+            'blood_type': patient.blood_type or (emergency_plan.blood_type if emergency_plan else None),
+            'allergies': patient.allergies or (emergency_plan.allergies if emergency_plan else []),
+            'chronic_conditions': patient.chronic_conditions or (emergency_plan.chronic_conditions if emergency_plan else []),
+            'current_medications': patient.current_medications or (emergency_plan.current_medications if emergency_plan else []),
+            'emergency_contacts': [
+                {
+                    'name': contact.name,
+                    'relationship': contact.relationship,
+                    'phone_number': contact.phone_number,
+                    'email': contact.email,
+                    'is_primary': contact.is_primary
+                }
+                for contact in emergency_contacts
+            ],
+            'emergency_instructions': emergency_plan.emergency_instructions if emergency_plan else '',
+            'do_not_resuscitate': emergency_plan.do_not_resuscitate if emergency_plan else False,
+            'organ_donor': emergency_plan.organ_donor if emergency_plan else False,
+            'recent_surgeries': emergency_plan.recent_surgeries if emergency_plan else [],
+            'consent_granted': True,
+            'access_timestamp': timezone.now().isoformat()
+        }
+        
+        # Log successful access
+        try:
+            from users.models import EmergencyAccessLog
+            EmergencyAccessLog.objects.create(
+                patient=patient.user,
+                accessed_by=None,
+                emergency_type='fayda_qr_access',
+                access_time=timezone.now(),
+                location=request.META.get('REMOTE_ADDR', 'Unknown'),
+                reason='Emergency access via Fayda ID',
+                consent_granted=True,
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT', '')
+            )
+        except Exception as e:
+            print(f"Failed to log emergency access: {e}")
+        
+        return Response({
+            'success': True,
+            'patient_info': emergency_data
+        })
+        
+    except Exception as e:
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def parse_fayda_qr(request):
+    """Parse Fayda ID card QR code"""
+    try:
+        qr_data = request.data.get('qr_data')
+        
+        if not qr_data:
+            return Response({
+                'success': False,
+                'error': 'QR data is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Parse QR code
+        parsed_data = FaydaQRService.parse_fayda_qr(qr_data)
+        
+        # Validate Fayda ID
+        is_valid = FaydaQRService.validate_fayda_id(parsed_data['fayda_id'])
+        
+        return Response({
+            'success': True,
+            'parsed_data': parsed_data,
+            'is_valid': is_valid
+        })
+        
+    except ValidationError as e:
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_400_BAD_REQUEST)
+    except Exception as e:
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

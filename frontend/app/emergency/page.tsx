@@ -6,30 +6,211 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { AlertTriangle, QrCode, Fingerprint, Heart, Activity, Clock, Shield, Phone } from "lucide-react"
+import { AlertTriangle, QrCode, Fingerprint, Heart, Activity, Clock, Shield, Phone, Loader2 } from "lucide-react"
+import QRScanner from "@/components/QRScanner"
+import EmergencyPatientInfo from "@/components/EmergencyPatientInfo"
+import { apiService } from "@/lib/api"
+import { toast } from "@/hooks/use-toast"
+
+interface EmergencyContact {
+  name: string
+  relationship: string
+  phone_number: string
+  email: string
+  is_primary: boolean
+}
+
+interface EmergencyPatientInfo {
+  fayda_id: string
+  patient_name: string
+  blood_type: string
+  allergies: string[]
+  chronic_conditions: string[]
+  current_medications: string[]
+  emergency_contacts: EmergencyContact[]
+  emergency_instructions: string
+  do_not_resuscitate: boolean
+  organ_donor: boolean
+  recent_surgeries: string[]
+  consent_granted: boolean
+  access_timestamp: string
+}
 
 export default function EmergencyAccess() {
   const [accessMethod, setAccessMethod] = useState<"qr" | "biometric" | null>(null)
-  const [patientData, setPatientData] = useState<any>(null)
-  const [emergencyCode, setEmergencyCode] = useState("")
+  const [showScanner, setShowScanner] = useState(false)
+  const [patientData, setPatientData] = useState<EmergencyPatientInfo | null>(null)
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [manualFaydaId, setManualFaydaId] = useState("")
 
-  const mockPatientData = {
-    name: "John Doe",
-    age: 45,
-    bloodType: "O+",
-    allergies: ["Penicillin", "Shellfish"],
-    conditions: ["Hypertension", "Type 2 Diabetes"],
-    medications: ["Lisinopril 10mg", "Metformin 500mg"],
-    emergencyContact: "+251-911-123456",
-    lastUpdated: "2024-01-15",
+  const handleQRScan = async (qrData: string) => {
+    try {
+      setIsLoading(true)
+      setError(null)
+      setShowScanner(false)
+
+      // Parse the QR data to extract Fayda ID
+      const faydaId = extractFaydaIdFromQR(qrData)
+      
+      if (!faydaId) {
+        throw new Error("Invalid Fayda ID QR code")
+      }
+
+      // Get emergency patient info
+      const response = await apiService.getEmergencyAccessByFayda(faydaId)
+      
+      if (response.success && (response as any).patient_info) {
+        setPatientData((response as any).patient_info)
+        toast({
+          title: "Emergency Access Granted",
+          description: `Access granted for ${(response as any).patient_info.patient_name}`,
+        })
+      } else {
+        throw new Error((response as any).error || "Failed to access emergency information")
+      }
+    } catch (error) {
+      console.error('Emergency access error:', error)
+      setError(error instanceof Error ? error.message : "Failed to access emergency information")
+      toast({
+        title: "Access Denied",
+        description: error instanceof Error ? error.message : "Failed to access emergency information",
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleManualFaydaId = async () => {
+    if (!manualFaydaId.trim()) {
+      setError("Please enter a Fayda ID")
+      return
+    }
+
+    try {
+      setIsLoading(true)
+      setError(null)
+
+      // Validate Fayda ID first
+      const validateResponse = await apiService.validateFaydaId({
+        fayda_id: manualFaydaId.trim(),
+        accessor_id: "emergency_personnel",
+        location: "Emergency Room",
+        reason: "Manual emergency access"
+      })
+
+      console.log("Validate Fayda ID Response:", validateResponse);
+
+      if (!validateResponse || !validateResponse.success) {
+        throw new new Error((validateResponse && (validateResponse as any).error) || "Invalid Fayda ID or no response from server");
+      }
+
+      if (!validateResponse.data.consent_granted) {
+        throw new Error("Emergency access not enabled by patient")
+      }
+
+      // Get emergency patient info
+      const response = await apiService.getEmergencyAccessByFayda(manualFaydaId.trim())
+      
+      if (response.success && (response as any).data && (response as any).data.patient_info) {
+        setPatientData((response as any).data.patient_info)
+        toast({
+          title: "Emergency Access Granted",
+          description: `Access granted for ${(response as any).patient_info.patient_name}`,
+        })
+      } else {
+        throw new Error((response as any).error || "Failed to access emergency information")
+      }
+    } catch (error) {
+      console.error('Emergency access error:', error)
+      setError(error instanceof Error ? error.message : "Failed to access emergency information")
+      toast({
+        title: "Access Denied",
+        description: error instanceof Error ? error.message : "Failed to access emergency information",
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const extractFaydaIdFromQR = (qrData: string): string | null => {
+    try {
+      // Parse Fayda QR code format: Fayda://{fayda_id}/{name}/{other_info}/{timestamp}
+      const cleanData = qrData.trim()
+      
+      if (!cleanData.startsWith('Fayda://')) {
+        return null
+      }
+      
+      const parts = cleanData.replace('Fayda://', '').split('/')
+      
+      if (parts.length < 4) {
+        return null
+      }
+      
+      const faydaId = parts[0]
+      
+      // Validate Fayda ID format (allow alphanumeric)
+      if (!faydaId || !faydaId.trim()) {
+        return null
+      }
+      
+      return faydaId
+    } catch {
+      return null
+    }
+  }
+
+  const handleCallContact = (contact: EmergencyContact) => {
+    // In a real app, this would initiate a phone call
+    // For now, we'll just show a toast
+    toast({
+      title: "Calling Contact",
+      description: `Initiating call to ${contact.name} at ${contact.phone_number}`,
+    })
+  }
+
+  const handlePrintInfo = () => {
+    if (patientData) {
+      window.print()
+      toast({
+        title: "Printing",
+        description: "Printing emergency patient information",
+      })
+    }
+  }
+
+  const handleShareInfo = () => {
+    if (patientData) {
+      // In a real app, this would share the information
+      toast({
+        title: "Sharing",
+        description: "Sharing emergency patient information",
+      })
+    }
   }
 
   const handleEmergencyAccess = (method: "qr" | "biometric") => {
     setAccessMethod(method)
-    // Simulate emergency access
-    setTimeout(() => {
-      setPatientData(mockPatientData)
-    }, 2000)
+    if (method === "qr") {
+      setShowScanner(true)
+    } else {
+      // Biometric access would be implemented here
+      toast({
+        title: "Biometric Access",
+        description: "Biometric access not implemented yet",
+      })
+    }
+  }
+
+  const resetAccess = () => {
+    setAccessMethod(null)
+    setPatientData(null)
+    setError(null)
+    setManualFaydaId("")
+    setShowScanner(false)
   }
 
   return (
@@ -58,226 +239,156 @@ export default function EmergencyAccess() {
       <div className="container mx-auto px-4 py-6 max-w-4xl">
         {!patientData ? (
           <div className="space-y-6">
-            {/* Emergency Access Methods */}
-            <Card className="border-red-200">
-              <CardHeader>
-                <CardTitle className="text-red-700">Emergency Patient Access</CardTitle>
-                <CardDescription>Select access method for critical care situations</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid md:grid-cols-2 gap-6">
-                  <Button
-                    variant={accessMethod === "qr" ? "default" : "outline"}
-                    className="h-32 flex-col gap-4"
-                    onClick={() => handleEmergencyAccess("qr")}
-                    disabled={accessMethod !== null}
-                  >
-                    <QrCode className="w-12 h-12" />
-                    <div className="text-center">
-                      <div className="font-semibold">QR Code Access</div>
-                      <div className="text-sm opacity-70">Scan patient's emergency QR</div>
+            {/* Error Display */}
+            {error && (
+              <Alert variant="destructive">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+
+            {/* QR Scanner */}
+            {showScanner ? (
+              <QRScanner
+                onScan={handleQRScan}
+                onError={(error) => setError(error)}
+                onClose={() => setShowScanner(false)}
+              />
+            ) : (
+              <>
+                {/* Emergency Access Methods */}
+                <Card className="border-red-200">
+                  <CardHeader>
+                    <CardTitle className="text-red-700">Emergency Patient Access</CardTitle>
+                    <CardDescription>Select access method for critical care situations</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid md:grid-cols-2 gap-6">
+                      <Button
+                        variant={accessMethod === "qr" ? "default" : "outline"}
+                        className="h-32 flex-col gap-4"
+                        onClick={() => handleEmergencyAccess("qr")}
+                        disabled={isLoading}
+                      >
+                        <QrCode className="w-12 h-12" />
+                        <div className="text-center">
+                          <div className="font-semibold">QR Code Access</div>
+                          <div className="text-sm opacity-70">Scan patient's Fayda ID card</div>
+                        </div>
+                      </Button>
+
+                      <Button
+                        variant={accessMethod === "biometric" ? "default" : "outline"}
+                        className="h-32 flex-col gap-4"
+                        onClick={() => handleEmergencyAccess("biometric")}
+                        disabled={isLoading}
+                      >
+                        <Fingerprint className="w-12 h-12" />
+                        <div className="text-center">
+                          <div className="font-semibold">Biometric Fallback</div>
+                          <div className="text-sm opacity-70">Fingerprint or facial recognition</div>
+                        </div>
+                      </Button>
                     </div>
-                  </Button>
 
-                  <Button
-                    variant={accessMethod === "biometric" ? "default" : "outline"}
-                    className="h-32 flex-col gap-4"
-                    onClick={() => handleEmergencyAccess("biometric")}
-                    disabled={accessMethod !== null}
-                  >
-                    <Fingerprint className="w-12 h-12" />
-                    <div className="text-center">
-                      <div className="font-semibold">Biometric Fallback</div>
-                      <div className="text-sm opacity-70">Fingerprint or facial recognition</div>
+                    {isLoading && (
+                      <div className="mt-6 text-center">
+                        <Loader2 className="w-8 h-8 animate-spin mx-auto mb-2 text-blue-600" />
+                        <div className="text-blue-600 mb-2">Accessing emergency medical records...</div>
+                        <div className="text-sm text-gray-600">This access is being logged for security purposes</div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Manual Fayda ID Entry */}
+                <Card className="border-orange-200">
+                  <CardHeader>
+                    <CardTitle className="text-orange-700">Manual Fayda ID Entry</CardTitle>
+                    <CardDescription>Enter Fayda ID manually if QR scanning is not available</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex gap-4">
+                      <Input
+                        placeholder="Enter Fayda ID"
+                        value={manualFaydaId}
+                        onChange={(e) => setManualFaydaId(e.target.value)}
+                        className="flex-1"
+                        disabled={isLoading}
+                      />
+                      <Button 
+                        onClick={handleManualFaydaId} 
+                        disabled={isLoading || !manualFaydaId.trim()}
+                      >
+                        {isLoading ? (
+                          <>
+                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                            Accessing...
+                          </>
+                        ) : (
+                          'Access'
+                        )}
+                      </Button>
                     </div>
-                  </Button>
-                </div>
+                  </CardContent>
+                </Card>
 
-                {accessMethod && (
-                  <div className="mt-6 text-center">
-                    <div className="animate-pulse text-blue-600 mb-2">Accessing emergency medical records...</div>
-                    <div className="text-sm text-gray-600">This access is being logged for security purposes</div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                {/* Emergency Protocols */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Emergency Protocols</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-4">
+                      <Alert>
+                        <Shield className="h-4 w-4" />
+                        <AlertDescription>
+                          All emergency access attempts are logged and monitored for security compliance.
+                        </AlertDescription>
+                      </Alert>
 
-            {/* Manual Emergency Code */}
-            <Card className="border-orange-200">
-              <CardHeader>
-                <CardTitle className="text-orange-700">Manual Emergency Code</CardTitle>
-                <CardDescription>Enter emergency access code if available</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="flex gap-4">
-                  <Input
-                    placeholder="Enter emergency access code"
-                    value={emergencyCode}
-                    onChange={(e) => setEmergencyCode(e.target.value)}
-                    className="flex-1"
-                  />
-                  <Button variant="outline">Access</Button>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Emergency Protocols */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Emergency Protocols</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <Alert>
-                    <Shield className="h-4 w-4" />
-                    <AlertDescription>
-                      All emergency access attempts are logged and monitored for security compliance.
-                    </AlertDescription>
-                  </Alert>
-
-                  <div className="grid md:grid-cols-2 gap-4 text-sm">
-                    <div>
-                      <h4 className="font-semibold mb-2">Access Guidelines:</h4>
-                      <ul className="space-y-1 text-gray-600">
-                        <li>• Only for life-threatening situations</li>
-                        <li>• Healthcare provider verification required</li>
-                        <li>• Patient consent assumed in emergencies</li>
-                        <li>• Access automatically expires in 24 hours</li>
-                      </ul>
+                      <div className="grid md:grid-cols-2 gap-4 text-sm">
+                        <div>
+                          <h4 className="font-semibold mb-2">Access Guidelines:</h4>
+                          <ul className="space-y-1 text-gray-600">
+                            <li>• Only for life-threatening situations</li>
+                            <li>• Healthcare provider verification required</li>
+                            <li>• Patient consent required for access</li>
+                            <li>• Access automatically expires in 24 hours</li>
+                          </ul>
+                        </div>
+                        <div>
+                          <h4 className="font-semibold mb-2">Available Information:</h4>
+                          <ul className="space-y-1 text-gray-600">
+                            <li>• Critical allergies and conditions</li>
+                            <li>• Current medications</li>
+                            <li>• Blood type and vital information</li>
+                            <li>• Emergency contact details</li>
+                          </ul>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="font-semibold mb-2">Available Information:</h4>
-                      <ul className="space-y-1 text-gray-600">
-                        <li>• Critical allergies and conditions</li>
-                        <li>• Current medications</li>
-                        <li>• Blood type and vital information</li>
-                        <li>• Emergency contact details</li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                  </CardContent>
+                </Card>
+              </>
+            )}
           </div>
         ) : (
           <div className="space-y-6">
-            {/* Patient Critical Information */}
-            <Alert className="border-red-200 bg-red-50">
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription className="text-red-800">
-                <strong>EMERGENCY ACCESS GRANTED</strong> - This session is being monitored and will expire in 24 hours.
-              </AlertDescription>
-            </Alert>
+            {/* Emergency Patient Information */}
+            <EmergencyPatientInfo
+              patientInfo={patientData}
+              onCallContact={handleCallContact}
+              onPrintInfo={handlePrintInfo}
+              onShareInfo={handleShareInfo}
+            />
 
-            {/* Critical Info Cards */}
-            <div className="grid md:grid-cols-3 gap-6">
-              <Card className="border-red-200">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-red-700">CRITICAL ALERTS</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 text-red-600" />
-                      <span className="font-semibold">Allergies:</span>
-                    </div>
-                    {patientData.allergies.map((allergy: string, index: number) => (
-                      <Badge key={index} variant="destructive" className="mr-1">
-                        {allergy}
-                      </Badge>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="border-blue-200">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-blue-700">VITAL INFO</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    <div>
-                      <strong>Blood Type:</strong> {patientData.bloodType}
-                    </div>
-                    <div>
-                      <strong>Age:</strong> {patientData.age}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Phone className="w-4 h-4" />
-                      <span>{patientData.emergencyContact}</span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="border-green-200">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-green-700">CONDITIONS</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-1">
-                    {patientData.conditions.map((condition: string, index: number) => (
-                      <div key={index} className="flex items-center gap-2">
-                        <Heart className="w-4 h-4 text-green-600" />
-                        <span className="text-sm">{condition}</span>
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
+            {/* Reset Button */}
+            <div className="text-center">
+              <Button onClick={resetAccess} variant="outline">
+                New Emergency Access
+              </Button>
             </div>
-
-            {/* Current Medications */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Activity className="w-5 h-5" />
-                  Current Medications
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid md:grid-cols-2 gap-4">
-                  {patientData.medications.map((medication: string, index: number) => (
-                    <div key={index} className="border rounded-lg p-3 bg-blue-50">
-                      <div className="font-medium">{medication}</div>
-                      <div className="text-sm text-gray-600">Active prescription</div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Session Info */}
-            <Card className="border-orange-200">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-orange-700">
-                  <Clock className="w-5 h-5" />
-                  Emergency Session Information
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid md:grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <strong>Patient:</strong> {patientData.name}
-                  </div>
-                  <div>
-                    <strong>Access Method:</strong> {accessMethod === "qr" ? "QR Code" : "Biometric"}
-                  </div>
-                  <div>
-                    <strong>Session Started:</strong> {new Date().toLocaleString()}
-                  </div>
-                  <div>
-                    <strong>Data Last Updated:</strong> {patientData.lastUpdated}
-                  </div>
-                </div>
-                <Alert className="mt-4">
-                  <Clock className="h-4 w-4" />
-                  <AlertDescription>
-                    This emergency access session will automatically expire in 23 hours and 58 minutes.
-                  </AlertDescription>
-                </Alert>
-              </CardContent>
-            </Card>
           </div>
         )}
       </div>

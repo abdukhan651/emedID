@@ -33,6 +33,11 @@ urlpatterns = [
     # Emergency Access
     path('emergency-access/<str:patient_id>/', views.emergency_access, name='emergency-access'),
     
+    # Fayda ID Emergency Access
+    path('validate-fayda-id/', views.validate_fayda_id, name='validate-fayda-id'),
+    path('emergency-access-by-fayda/<str:fayda_id>/', views.emergency_access_by_fayda, name='emergency-access-by-fayda'),
+    path('parse-fayda-qr/', views.parse_fayda_qr, name='parse-fayda-qr'),
+    
     # Provider Functions
     path('verify-prescription/', views.verify_prescription, name='verify-prescription'),
     path('provider/dashboard-stats/', views.provider_dashboard_stats, name='provider-dashboard-stats'),
