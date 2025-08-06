@@ -54,8 +54,8 @@ export default function RoleSelectionPage() {
         console.error('Error checking PIN:', error) // Debug log
       }
       
-      const rolesData = await roleAPI.getUserRoles()
-      const verifiedRoles = roleUtils.getVerifiedRoles(rolesData.roles)
+      const rolesData = await apiService.getUserRoles()
+      const verifiedRoles = roleUtils.getVerifiedRoles(rolesData.data.roles)
       setUserRoles(verifiedRoles)
 
       // If user has no roles, show error

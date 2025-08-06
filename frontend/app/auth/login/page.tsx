@@ -14,6 +14,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { FaydaAuth } from "@/lib/fayda-auth"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
+import { apiService } from "@/lib/api"
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
@@ -87,34 +88,28 @@ export default function LoginPage() {
   const handleEmedIdLogin = async () => {
     setIsLoading(true)
     setError("")
-    
-    const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+    console.log('[LoginPage] Attempting eMedID login with:', { emedId, pin });
     
     try {
-      const response = await fetch(`${API_BASE_URL}/api/users/emed-id-login/`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          emed_id: emedId,
-          pin: pin
-        }),
+      const response = await apiService.login({
+        emed_id: emedId,
+        pin: pin
       })
 
-      const data = await response.json()
+      console.log('[LoginPage] Response from apiService.login:', response);
 
-      if (data.success) {
-        // Store tokens
-        localStorage.setItem('access_token', data.data.access_token)
-        localStorage.setItem('refresh_token', data.data.refresh_token)
+      if (response.success) {
+        // Store tokens (mock tokens in demo mode, real tokens otherwise)
+        localStorage.setItem('access_token', response.data.access_token)
+        localStorage.setItem('refresh_token', response.data.refresh_token)
         
         // Redirect to role selection
         router.push("/auth/role-selection")
       } else {
-        setError(data.error || 'Login failed')
+        setError(response.error || 'Login failed')
       }
     } catch (error) {
+      console.error('[LoginPage] Error during eMedID login:', error);
       setError('Network error. Please try again.')
     } finally {
       setIsLoading(false)

@@ -14,7 +14,20 @@ import { getBreadcrumbs } from "@/lib/breadcrumbs"
 export default function WelcomePage() {
   const [selectedLanguage, setSelectedLanguage] = useState("english")
   const [isLoading, setIsLoading] = useState(false)
+  const [isDemoMode, setIsDemoMode] = useState(false)
   const router = useRouter()
+
+  useEffect(() => {
+    // Initialize demo mode state from localStorage
+    setIsDemoMode(localStorage.getItem('demoMode') === 'true');
+  }, []);
+
+  const handleToggleDemoMode = () => {
+    const newDemoMode = !isDemoMode;
+    localStorage.setItem('demoMode', String(newDemoMode));
+    setIsDemoMode(newDemoMode);
+    window.location.reload(); // Reload page to apply API changes
+  };
 
   const languages = [
     { value: "english", label: "English", flag: "🇺🇸" },
@@ -186,6 +199,14 @@ export default function WelcomePage() {
                   💊 Pharmacy Portal
                 </Button>
               </Link>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleToggleDemoMode}
+                className="text-xs text-gray-500 hover:bg-gray-100 px-3 py-1"
+              >
+                {isDemoMode ? "Exit Demo Mode" : "Enter Demo Mode"}
+              </Button>
             </div>
           </div>
         </div>
