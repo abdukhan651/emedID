@@ -4,16 +4,15 @@ import json
 import base64
 import secrets
 import string
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from django.conf import settings
-from django.utils import timezone
+from django.utils import timezone as django_timezone
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateNumbers, RSAPublicNumbers
 from django.db import models
-from django.utils.timezone import utc
 from rest_framework_simplejwt.tokens import AccessToken
 from users.models import UserRole, RoleVerificationRequest, RoleVerificationDocument
 

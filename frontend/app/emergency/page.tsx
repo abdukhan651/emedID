@@ -230,7 +230,7 @@ export default function EmergencyAccess() {
             </div>
             <div className="text-right">
               <div className="text-sm text-red-100">Emergency Hotline</div>
-              <div className="text-lg font-bold">911</div>
+              <div className="text-lg font-bold">939</div>
             </div>
           </div>
         </div>
