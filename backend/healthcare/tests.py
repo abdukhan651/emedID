@@ -4,8 +4,10 @@ from django.utils import timezone
 from datetime import date, time
 from .models import (
     Patient, MedicalRecord, HealthMetric, Appointment, Prescription,
-    EmergencyContact, EmergencyPlan, SymptomLog
+    EmergencyContact, EmergencyPlan, SymptomLog, HealthcareFacility
 )
+
+from users.models import UserRole
 
 User = get_user_model()
 
@@ -20,8 +22,22 @@ class HealthcareModelsTest(TestCase):
             email='test@example.com',
             password='testpass123',
             first_name='Test',
-            last_name='User',
-            role=User.Role.PATIENT
+            last_name='User'
+        )
+        UserRole.objects.create(user=self.user, role=User.Role.PATIENT, is_primary=True)
+        
+        # Create test facility
+        self.facility = HealthcareFacility.objects.create(
+            facility_id='HOSP-001',
+            name='City Hospital',
+            facility_type='hospital',
+            address='123 Main St',
+            city='Addis Ababa',
+            region='Addis Ababa',
+            phone_number='+251911000000',
+            administrator_name='Admin',
+            administrator_contact='+251911000000',
+            administrator_email='admin@hospital.gov.et'
         )
         
         # Create test patient
@@ -53,7 +69,7 @@ class HealthcareModelsTest(TestCase):
             title='Annual Checkup',
             description='Routine annual health checkup',
             provider_name='Dr. Smith',
-            facility_name='City Hospital',
+            originating_facility=self.facility,
             diagnosis='Healthy',
             symptoms=[],
             treatment='No treatment needed',
@@ -181,9 +197,9 @@ class HealthcareAPITest(TestCase):
             email='test@example.com',
             password='testpass123',
             first_name='Test',
-            last_name='User',
-            role=User.Role.PATIENT
+            last_name='User'
         )
+        UserRole.objects.create(user=self.user, role=User.Role.PATIENT, is_primary=True)
         
         # Create test patient
         self.patient = Patient.objects.create(
