@@ -68,7 +68,7 @@ def create_test_data():
     )
     
     if created:
-        print(f"Created patient record: {patient.full_name}")
+        print(f"Created patient record: {patient.user.get_full_name()}")
     
     # Create test appointments
     today = timezone.now().date()
