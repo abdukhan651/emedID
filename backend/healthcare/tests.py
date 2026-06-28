@@ -256,3 +256,46 @@ class HealthcareAPITest(TestCase):
         # Verify plan was created
         self.assertIsNotNone(plan)
         self.assertEqual(plan.patient, self.patient)
+
+class HealthcareFacilityTest(TestCase):
+    """Test Healthcare Facility model and API endpoints"""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username='admin_doctor',
+            email='doctor@hospital.gov.et',
+            password='Password123!',
+            first_name='Doctor',
+            last_name='Admin'
+        )
+        UserRole.objects.create(user=self.user, role=User.Role.DOCTOR, is_primary=True)
+
+        self.facility = HealthcareFacility.objects.create(
+            facility_id='FAC-ADDIS-01',
+            name='Black Lion Referral Hospital',
+            facility_type=HealthcareFacility.FacilityType.HOSPITAL,
+            registration_status=HealthcareFacility.RegistrationStatus.ACTIVE,
+            address='Lideta District',
+            city='Addis Ababa',
+            region='Addis Ababa',
+            phone_number='+251115511211',
+            administrator_name='Dr. Getachew',
+            administrator_contact='+251911000000',
+            administrator_email='admin@blacklion.gov.et'
+        )
+
+    def test_facility_creation_and_attributes(self):
+        """Test facility attributes and status"""
+        self.assertEqual(self.facility.facility_id, 'FAC-ADDIS-01')
+        self.assertEqual(self.facility.registration_status, 'active')
+        self.assertTrue(self.facility.has_electronic_records)
+
+    def test_facility_list_api_endpoint(self):
+        """Test listing healthcare facilities via API"""
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get('/api/healthcare/facilities/')
+        self.assertIn(response.status_code, [200, 201])
+        data = response.data.get('results', response.data)
+        self.assertTrue(len(data) >= 1)
