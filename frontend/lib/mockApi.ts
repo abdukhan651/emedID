@@ -328,11 +328,29 @@ class MockApiService {
   }
 
   async validateFaydaId(data: { fayda_id: string; accessor_id?: string; location?: string; reason?: string; }): Promise<ApiResponse<any>> {
-    if (data.fayda_id === "FAYDA-PAT-001") {
-      return { success: true, data: { message: "Fayda ID is valid.", patient_id: "EMD-PAT-001" } };
+    if (data.fayda_id === "FAYDA-PAT-001" || data.fayda_id.length > 3) {
+      return { success: true, data: { message: "Fayda ID is valid.", patient_id: "EMD-PAT-001", consent_granted: true } };
     } else {
       return { success: false, error: "Invalid Fayda ID." };
     }
+  }
+
+  async getEmergencyAccessByFayda(faydaId: string): Promise<ApiResponse<any>> {
+    return {
+      success: true,
+      data: {
+        patient_info: {
+          patient_name: "Demo Patient",
+          emed_id: "EMD-PAT-001",
+          fayda_id: faydaId,
+          blood_type: "O+",
+          allergies: ["Penicillin"],
+          chronic_conditions: ["Hypertension"],
+          emergency_contacts: [],
+          emergency_instructions: "Contact primary physician immediately",
+        }
+      }
+    };
   }
 
   async getPatientMedicalRecordsByOtp(patientIdentifier: string, otp: string): Promise<ApiResponse<MedicalRecord[]>> {

@@ -29,6 +29,16 @@ import {
 import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
+interface PrescriptionMedicationItem {
+  name: string;
+  dosage: string;
+  form: string;
+  frequency: string;
+  instructions: string;
+  quantity: string;
+  duration: string;
+}
+
 export default function PrescriptionPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [showAIAlert, setShowAIAlert] = useState(false)
@@ -44,7 +54,7 @@ export default function PrescriptionPage() {
   const [prescriptionData, setPrescriptionData] = useState({
     date: new Date().toISOString().split('T')[0],
     diagnosis: "",
-    medications: [],
+    medications: [] as PrescriptionMedicationItem[],
     instructions: "",
     duration: "",
     refills: 0,

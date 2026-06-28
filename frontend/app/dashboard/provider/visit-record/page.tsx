@@ -30,6 +30,13 @@ import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
 import { apiService } from "@/lib/api"
 
+interface MedicationItem {
+  name: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+}
+
 export default function VisitRecordPage() {
   const searchParams = useSearchParams()
   const patientParam = searchParams.get('patient')
@@ -40,7 +47,7 @@ export default function VisitRecordPage() {
     age: 0,
     id: patientParam || "P-2024-001",
     bloodType: "--",
-    allergies: [],
+    allergies: [] as string[],
   })
 
   const [visitData, setVisitData] = useState({
@@ -59,7 +66,7 @@ export default function VisitRecordPage() {
     examination: "",
     diagnosis: "",
     treatment: "",
-    medications: [],
+    medications: [] as MedicationItem[],
     followUp: "",
     notes: "",
   })

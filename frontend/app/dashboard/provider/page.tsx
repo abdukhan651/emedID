@@ -10,24 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Stethoscope, Search, Users, FileText, Plus, AlertTriangle, Shield, Bot, Upload, Eye, User, Calendar } from "lucide-react"
 import Link from "next/link"
 import { Navigation } from "@/components/Navigation"
-import { apiService, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule, FacilityPatient } from "@/lib/api"
-// import { ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule } from "@/lib/api"
-import {  ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule } from "@/lib/api"  
-
-interface MedicalRecord {
-  id: number;
-  title: string;
-  description: string;
-  visit_date: string;
-}
-
-interface FacilityPatient {
-  id: number;
-  full_name: string;
-  emed_id: string;
-  blood_type: string;
-  last_visit: string | null;
-}
+import { apiService, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule, FacilityPatient, MedicalRecord } from "@/lib/api"
 
 export default function ProviderDashboard() {
   const [patientIdentifier, setPatientIdentifier] = useState("")
@@ -80,9 +63,9 @@ export default function ProviderDashboard() {
         // Optionally set an error for patient details, but don't block records display
       }
 
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error during OTP verification or data fetching:", error);
-      if (error.message && error.message.includes("Invalid or expired OTP")) {
+      if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message.includes("Invalid or expired OTP")) {
         setRecordsError("Invalid or expired OTP. Please try again.");
       } else {
         setRecordsError("An error occurred while verifying OTP or fetching data. Please try again.")

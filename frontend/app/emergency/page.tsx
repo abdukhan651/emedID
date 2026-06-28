@@ -103,7 +103,7 @@ export default function EmergencyAccess() {
       console.log("Validate Fayda ID Response:", validateResponse);
 
       if (!validateResponse || !validateResponse.success) {
-        throw new new Error((validateResponse && (validateResponse as any).error) || "Invalid Fayda ID or no response from server");
+        throw new Error((validateResponse && (validateResponse as any).error) || "Invalid Fayda ID or no response from server");
       }
 
       if (!validateResponse.data.consent_granted) {

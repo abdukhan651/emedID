@@ -30,6 +30,14 @@ import {
 import Link from "next/link"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
 
+interface LabResultItem {
+  name: string;
+  value: string;
+  unit: string;
+  normal: string;
+  status: string;
+}
+
 export default function LabResultPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [patientData, setPatientData] = useState({
@@ -44,7 +52,7 @@ export default function LabResultPage() {
     testType: "",
     labName: "",
     orderedBy: "Dr. Sarah Johnson",
-    results: [],
+    results: [] as LabResultItem[],
     notes: "",
     status: "completed",
   })
