@@ -942,6 +942,103 @@ class MockApiService {
     };
   }
 
+  async getUsers(params?: any): Promise<ApiResponse<any>> {
+    return { success: true, data: { results: mockPatientUsers, count: mockPatientUsers.length } };
+  }
+
+  async getFacilities(params?: any): Promise<ApiResponse<any>> {
+    return { success: true, data: { results: [], count: 0 } };
+  }
+
+  async getAuditLogs(params?: any): Promise<ApiResponse<any>> {
+    return { success: true, data: { results: [], count: 0 } };
+  }
+
+  async getPendingVerifications(): Promise<ApiResponse<any>> {
+    return { success: true, data: { results: [], count: 0 } };
+  }
+
+  async getRoleVerifications(): Promise<ApiResponse<any>> {
+    return { success: true, data: { results: [], count: 0 } };
+  }
+
+  async getSystemStats(): Promise<ApiResponse<any>> {
+    return {
+      success: true,
+      data: {
+        totalUsers: mockPatientUsers.length,
+        activeProviders: 1,
+        registeredInstitutions: 1,
+        dailyTransactions: 5,
+        systemHealth: { database: 99, api: 100, security: 100 }
+      }
+    };
+  }
+
+  async deleteUser(userId: string | number): Promise<ApiResponse<any>> {
+    return { success: true, message: "User deleted successfully" };
+  }
+
+  async approveInstitution(id: string | number): Promise<ApiResponse<any>> {
+    return { success: true, message: "Institution approved" };
+  }
+
+  async rejectInstitution(id: string | number): Promise<ApiResponse<any>> {
+    return { success: true, message: "Institution rejected" };
+  }
+
+  async bulkActivateUsers(userIds: (string | number)[]): Promise<ApiResponse<any>> {
+    return { success: true, message: "Users activated" };
+  }
+
+  async bulkDeactivateUsers(userIds: (string | number)[]): Promise<ApiResponse<any>> {
+    return { success: true, message: "Users deactivated" };
+  }
+
+  async bulkDeleteUsers(userIds: (string | number)[]): Promise<ApiResponse<any>> {
+    return { success: true, message: "Users deleted" };
+  }
+
+  async exportUsers(filters?: any): Promise<ApiResponse<any>> {
+    return { success: true, data: [] };
+  }
+
+  async exportAuditLogs(filters?: any): Promise<ApiResponse<any>> {
+    return { success: true, data: [] };
+  }
+
+  async exportVerifications(filters?: any): Promise<ApiResponse<any>> {
+    return { success: true, data: [] };
+  }
+
+  async exportSystemStats(filters?: any): Promise<ApiResponse<any>> {
+    return { success: true, data: {} };
+  }
+
+  async approveVerification(requestId: number, data?: { notes?: string }): Promise<ApiResponse<any>> {
+    return { success: true, message: "Verification approved" };
+  }
+
+  async rejectVerification(requestId: number, data?: { reason?: string; notes?: string }): Promise<ApiResponse<any>> {
+    return { success: true, message: "Verification rejected" };
+  }
+
+  async createInstitution(data: any): Promise<ApiResponse<any>> {
+    return { success: true, data: { id: "inst-1", ...data } };
+  }
+
+  async createUser(data: any): Promise<ApiResponse<any>> {
+    return { success: true, data: { id: "usr-1", ...data } };
+  }
+
+  async updateUserProfile(data: any): Promise<ApiResponse<any>> {
+    return { success: true, data: { ...mockDoctorUser, ...data } };
+  }
+
+  async createVisitRecord(data: any): Promise<ApiResponse<any>> {
+    return { success: true, message: "Visit record created successfully" };
+  }
+
   async request(endpoint: string, options?: RequestInit): Promise<ApiResponse<any>> {
     // Mock the request method for roleManagement.ts
     if (endpoint === '/api/users/roles/') {
