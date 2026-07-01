@@ -991,8 +991,18 @@ class AuditService:
     """Service for comprehensive audit logging and compliance"""
     
     @staticmethod
+    def log_action(user, action, severity='low', resource_type=None, resource_id=None, 
+                   resource_name=None, description=None, request=None, response=None, metadata=None, **kwargs):
+        """Alias for log_audit_event"""
+        return AuditService.log_audit_event(
+            user=user, action=action, severity=severity, resource_type=resource_type,
+            resource_id=resource_id, resource_name=resource_name, description=description,
+            request=request, response=response, metadata=metadata, **kwargs
+        )
+
+    @staticmethod
     def log_audit_event(user, action, severity='low', resource_type=None, resource_id=None, 
-                       resource_name=None, description=None, request=None, response=None, metadata=None):
+                       resource_name=None, description=None, request=None, response=None, metadata=None, **kwargs):
         """Log an audit event"""
         from .models import AuditLog
         
@@ -1026,10 +1036,10 @@ class AuditService:
             resource_id=str(resource_id) if resource_id else '',
             resource_name=resource_name or '',
             description=description or '',
-            ip_address=request_data.get('ip'),
-            user_agent=request_data.get('user_agent'),
-            request_method=request_data.get('method'),
-            request_path=request_data.get('path'),
+            ip_address=request_data.get('ip') or '',
+            user_agent=request_data.get('user_agent') or '',
+            request_method=request_data.get('method') or '',
+            request_path=request_data.get('path') or '',
             request_data=request_data,
             response_status=response_data.get('status'),
             response_data=response_data,
