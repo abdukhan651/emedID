@@ -299,3 +299,57 @@ class HealthcareFacilityTest(TestCase):
         self.assertIn(response.status_code, [200, 201])
         data = response.data.get('results', response.data)
         self.assertTrue(len(data) >= 1)
+
+class PrescriptionAPITest(TestCase):
+    """Test Prescription refill requests and Symptom Log endpoints"""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username='patient_user_rx',
+            email='patient_rx@example.com',
+            password='Password123!',
+            first_name='Patient',
+            last_name='Rx'
+        )
+        UserRole.objects.create(user=self.user, role=User.Role.PATIENT, is_primary=True)
+
+        self.patient = Patient.objects.create(
+            user=self.user,
+            blood_type='B+',
+            height=165.0,
+            weight=60.0
+        )
+
+        self.prescription = Prescription.objects.create(
+            patient=self.patient,
+            medication_name='Amoxicillin',
+            generic_name='Amoxicillin',
+            dosage='500mg',
+            frequency='Three times daily',
+            duration='7 days',
+            quantity='21 capsules',
+            prescribed_by='Dr. Abebe',
+            prescribed_date=date.today(),
+            status='active',
+            refills_remaining=2
+        )
+
+    def test_prescription_refill_success(self):
+        """Test successful prescription refill request"""
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(f'/api/healthcare/prescriptions/{self.prescription.id}/refill_request/')
+        self.assertEqual(response.status_code, 200)
+        self.prescription.refresh_from_db()
+        self.assertEqual(self.prescription.refills_remaining, 1)
+
+    def test_prescription_refill_no_refills(self):
+        """Test prescription refill request when no refills remain"""
+        self.prescription.refills_remaining = 0
+        self.prescription.save()
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(f'/api/healthcare/prescriptions/{self.prescription.id}/refill_request/')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('error', response.data)
