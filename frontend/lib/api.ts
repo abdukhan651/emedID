@@ -1249,6 +1249,10 @@ class ApiService {
       return { success: false, error: 'Network error' };
     }
   }
+
+  async updateUserProfile(data: any): Promise<ApiResponse<any>> {
+    return this.request('/api/users/profile/', { method: 'PUT', body: JSON.stringify(data) });
+  }
 }
 
 // Export singleton instance

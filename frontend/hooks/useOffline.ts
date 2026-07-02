@@ -20,6 +20,7 @@ export interface OfflineActions {
   getOfflineData: (patientId: string) => Promise<any>;
   storeOfflineData: (resourceType: string, data: any) => Promise<void>;
   addToSyncQueue: (change: any) => Promise<void>;
+  toggleOffline: () => void;
 }
 
 export function useOffline(): [OfflineState, OfflineActions] {
@@ -179,13 +180,18 @@ export function useOffline(): [OfflineState, OfflineActions] {
     isSyncing: syncStatus.isSyncing
   };
 
+  const toggleOffline = useCallback(() => {
+    setIsOffline(prev => !prev);
+  }, []);
+
   const offlineActions: OfflineActions = {
     manualSync,
     downloadOfflineData,
     clearOfflineData,
     getOfflineData,
     storeOfflineData,
-    addToSyncQueue
+    addToSyncQueue,
+    toggleOffline
   };
 
   return [offlineState, offlineActions];

@@ -113,7 +113,7 @@ export function useAuditLogs() {
     try {
       setLoading(true);
       setError(null);
-      const response = await apiService.getAuditLogs(filters);
+      const response = await apiService.getAuditLogs({ ...filters, user_id: filters.user_id ? parseInt(filters.user_id) : undefined });
       
       if (response.success && response.data) {
         setAuditLogs(response.data.results || response.data);

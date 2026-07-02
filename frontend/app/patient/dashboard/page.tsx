@@ -133,7 +133,7 @@ export default function PatientDashboard() {
 
   // Transform prescriptions to display format
   const getRecentActivities = () => {
-    const activities = []
+    const activities: any[] = []
     
     // Add appointments
     if (dashboardData?.recent_appointments) {
@@ -507,7 +507,7 @@ export default function PatientDashboard() {
               <CardContent>
                 {Object.keys(healthSummary).length > 0 ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {Object.entries(healthSummary).map(([metricType, data]) => (
+                    {(Object.entries(healthSummary) as [string, any][]).map(([metricType, data]) => (
                       <Card key={metricType} className="p-4">
                         <div className="flex items-center justify-between mb-2">
                           <h3 className="font-medium capitalize">{metricType.replace('_', ' ')}</h3>

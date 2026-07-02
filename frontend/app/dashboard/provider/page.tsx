@@ -50,7 +50,7 @@ export default function ProviderDashboard() {
         setRecords(recordsResponse.data as MedicalRecord[])
         setAccessStep("records")
       } else if (recordsResponse.success) {
-        setRecords(Array.isArray(recordsResponse.data) ? recordsResponse.data : [recordsResponse.data].filter(Boolean) as MedicalRecord[]);
+        setRecords(Array.isArray(recordsResponse.data) ? recordsResponse.data : ([recordsResponse.data].filter(Boolean) as unknown as MedicalRecord[]));
         setAccessStep("records");
       } else {
         setRecordsError(recordsResponse.error || "Failed to verify OTP or fetch records.")

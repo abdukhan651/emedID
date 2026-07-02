@@ -77,24 +77,24 @@ export default function MedicalRecordsPage() {
         ])
         
         if (recordsResponse.success && recordsResponse.data) {
-          // Handle paginated response - extract results array
-          const records = Array.isArray(recordsResponse.data) 
-            ? recordsResponse.data 
-            : recordsResponse.data.results || recordsResponse.data.data || [];
+          const resData = recordsResponse.data as any;
+          const records = Array.isArray(resData) 
+            ? resData 
+            : resData.results || resData.data || [];
           setMedicalRecords(records)
         } else {
           setError(recordsResponse.error || 'Failed to load medical records')
-          setMedicalRecords([]) // Ensure it's always an array
+          setMedicalRecords([])
         }
         
         if (metricsResponse.success && metricsResponse.data) {
-          // Handle paginated response - extract results array
-          const metrics = Array.isArray(metricsResponse.data) 
-            ? metricsResponse.data 
-            : metricsResponse.data.results || metricsResponse.data.data || [];
+          const resData = metricsResponse.data as any;
+          const metrics = Array.isArray(resData) 
+            ? resData 
+            : resData.results || resData.data || [];
           setHealthMetrics(metrics)
         } else {
-          setHealthMetrics([]) // Ensure it's always an array
+          setHealthMetrics([])
         }
         
       } catch (error) {
@@ -489,17 +489,17 @@ export default function MedicalRecordsPage() {
 
                 {selectedRecord.symptoms && (
                   (Array.isArray(selectedRecord.symptoms) && selectedRecord.symptoms.length > 0) ||
-                  (typeof selectedRecord.symptoms === 'string' && selectedRecord.symptoms.trim() !== '')
+                  (typeof selectedRecord.symptoms === 'string' && (selectedRecord.symptoms as any).trim() !== '')
                 ) && (
                   <div>
                     <h3 className="font-medium mb-2">Symptoms</h3>
                     <ul className="list-disc list-inside text-gray-700">
                       {Array.isArray(selectedRecord.symptoms) 
-                        ? selectedRecord.symptoms.map((symptom, index) => (
+                        ? (selectedRecord.symptoms as any[]).map((symptom: any, index: number) => (
                             <li key={index}>{symptom}</li>
                           ))
                         : typeof selectedRecord.symptoms === 'string'
-                        ? selectedRecord.symptoms.split(',').map((symptom, index) => (
+                        ? (selectedRecord.symptoms as string).split(',').map((symptom: string, index: number) => (
                             <li key={index}>{symptom.trim()}</li>
                           ))
                         : null

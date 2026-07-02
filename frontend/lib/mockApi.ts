@@ -1039,6 +1039,10 @@ class MockApiService {
     return { success: true, message: "Visit record created successfully" };
   }
 
+  async getEmergencyAccesses(filters?: any): Promise<ApiResponse<any>> {
+    return { success: true, data: { results: [], count: 0 } };
+  }
+
   async request(endpoint: string, options?: RequestInit): Promise<ApiResponse<any>> {
     // Mock the request method for roleManagement.ts
     if (endpoint === '/api/users/roles/') {

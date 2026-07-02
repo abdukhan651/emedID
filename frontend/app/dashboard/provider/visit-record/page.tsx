@@ -85,7 +85,7 @@ export default function VisitRecordPage() {
     setIsLoading(true)
     try {
       const response = await apiService.createVisitRecord({
-        patient_id: parseInt(patientParam || "0"), // Ensure patient_id is an integer
+        patient_identifier: patientParam || "0",
         visit_type: visitData.type,
         chief_complaint: visitData.chiefComplaint,
         symptoms: visitData.symptoms,
