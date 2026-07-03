@@ -409,10 +409,14 @@ def switch_role(request):
         if not user.has_role(role_id):
             return Response({'error': 'Role not assigned to user'}, status=status.HTTP_403_FORBIDDEN)
         
+        # Update primary role status in UserRole model
+        user.user_roles.filter(is_primary=True).update(is_primary=False)
+        user.user_roles.filter(role=role_id).update(is_primary=True)
+        
         # Update session with new role (for backward compatibility)
         request.session['current_role'] = role_id
-        print(f"🔄 DEBUG: Switched user {user.username} to role: {role_id}")
-        print(f"🔄 DEBUG: Session current_role set to: {request.session.get('current_role')}")
+        print(f"DEBUG: Switched user {user.username} to role: {role_id}")
+        print(f"DEBUG: Session current_role set to: {request.session.get('current_role')}")
         
         # Get role data for response
         role_data = RoleManagementService.get_user_roles_data(user)

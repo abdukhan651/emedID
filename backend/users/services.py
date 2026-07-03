@@ -512,7 +512,7 @@ class RoleManagementService:
                     'is_primary': role.is_primary,
                     'is_verified': role.is_verified,
                     'route': RoleManagementService.get_role_route(role.role),
-                    'assigned_date': role.assigned_date.isoformat() if role.assigned_date else None,
+                    'assigned_date': role.assigned_date.isoformat() if getattr(role, 'assigned_date', None) is not None else None,
                 }
                 for role in roles
             ],
