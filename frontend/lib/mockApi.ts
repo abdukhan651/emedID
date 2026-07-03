@@ -1,6 +1,6 @@
 // frontend/lib/mockApi.ts
 
-import { ApiResponse, UserProfile, FacilityPatient, MedicalRecord, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule, UserRolesData, CurrentRoleData, Appointment, Prescription, HealthMetric } from "./api";
+import { ApiResponse, UserProfile, FacilityPatient, MedicalRecord, ProviderDashboardStats, ProviderRecentPatient, ProviderTodaySchedule, UserRolesData, CurrentRoleData, Appointment, Prescription, HealthMetric, PatientDashboardData } from "./api";
 
 // --- Mock Data ---
 
@@ -297,7 +297,7 @@ class MockApiService {
       data: {
         roles: roles,
         has_multiple_roles: roles.length > 1,
-        primary_role: primaryRole,
+        primary_role: primaryRole || 'patient',
         role_count: roles.length,
       },
     };

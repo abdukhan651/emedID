@@ -78,7 +78,7 @@ export function cacheApiData(url: string, data: any) {
 export function requestBackgroundSync() {
   if ('serviceWorker' in navigator && 'sync' in window.ServiceWorkerRegistration.prototype) {
     navigator.serviceWorker.ready.then((registration) => {
-      registration.sync.register('background-sync');
+      (registration as any).sync?.register('background-sync');
     });
   }
 }

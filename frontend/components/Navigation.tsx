@@ -70,7 +70,7 @@ export function Navigation({
       {breadcrumbKey && (
         <div className="bg-white/80 backdrop-blur-sm border-b">
           <div className="container mx-auto px-4 py-2">
-            <Breadcrumb items={getBreadcrumbs(breadcrumbKey)} />
+            <Breadcrumb items={getBreadcrumbs(breadcrumbKey as any)} />
           </div>
         </div>
       )}

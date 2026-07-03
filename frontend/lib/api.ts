@@ -34,6 +34,8 @@ export interface PatientDashboardData {
   upcoming_appointments_count: number;
   overdue_medications_count: number;
   health_alerts: string[];
+  recent_medical_records?: any[];
+  health_summary?: Record<string, any>;
 }
 
 export interface Appointment {
@@ -83,6 +85,7 @@ export interface UserProfile {
   emergency_contacts: any[];
   pin_set?: boolean;
   profile_picture_url?: string;
+  roles?: string[];
 }
 
 export interface ProviderDashboardStats {
@@ -118,6 +121,12 @@ export interface FacilityPatient {
   last_visit: string | null;
   date_of_birth?: string;
   gender?: string;
+  address?: string;
+  phone_number?: string;
+  emergency_contacts?: any[];
+  allergies?: string[];
+  chronic_conditions?: string[];
+  current_medications?: string[];
 }
 
 export interface MedicalRecord {
@@ -137,12 +146,17 @@ export interface MedicalRecord {
   notes?: string;
   visit_date: string;
   created_at?: string;
+  updated_at?: string;
+  attachments?: any[];
 }
 
 export interface UserRolesData {
   primary_role: string;
-  active_roles: string[];
-  all_roles: string[];
+  active_roles?: string[];
+  all_roles?: string[];
+  roles?: any[];
+  has_multiple_roles?: boolean;
+  role_count?: number;
 }
 
 export interface CurrentRoleData {
