@@ -89,6 +89,9 @@ class User(AbstractUser):
     # Permission methods
     def has_permission(self, permission_code):
         """Check if user has a specific permission"""
+        if self.is_superuser or self.has_role(self.Role.ADMIN):
+            return True
+            
         # Check user-specific permissions first
         if self.user_permissions.filter(permission__code=permission_code, is_active=True).exists():
             return True
