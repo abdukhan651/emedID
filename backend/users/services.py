@@ -2061,6 +2061,15 @@ class EMedIDService:
 
 class PINAuthenticationService:
     """Service for PIN-based authentication"""
+
+    @staticmethod
+    def set_pin(user, pin):
+        """Set hashed PIN for user"""
+        from django.utils import timezone
+        user.pin_hash = PINAuthenticationService.hash_pin(pin)
+        user.pin_set_at = timezone.now()
+        user.save()
+        return True
     
     @staticmethod
     def hash_pin(pin):
