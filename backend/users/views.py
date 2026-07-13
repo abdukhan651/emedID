@@ -2587,6 +2587,24 @@ def export_verifications(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+def get_system_stats(request):
+    """Get system statistics summary"""
+    try:
+        stats = {
+            'total_users': User.objects.count(),
+            'active_users': User.objects.filter(is_active=True).count(),
+            'verified_users': User.objects.filter(fayda_verified=True).count(),
+            'total_verification_requests': RoleVerificationRequest.objects.count(),
+            'pending_verifications': RoleVerificationRequest.objects.filter(status='pending').count(),
+            'total_audit_logs': AuditLog.objects.count(),
+            'total_data_access_logs': DataAccessLog.objects.count(),
+        }
+        return Response({'success': True, 'data': stats})
+    except Exception as e:
+        return Response({'success': False, 'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 @require_role('admin')
 def export_system_stats(request):
     """Export system statistics for reporting"""

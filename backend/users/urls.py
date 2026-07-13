@@ -78,6 +78,7 @@ urlpatterns = [
     path('export-users/', views.export_users, name='export_users'),
     path('export-audit-logs/', views.export_audit_logs, name='export_audit_logs'),
     path('export-verifications/', views.export_verifications, name='export_verifications'),
+    path('system-stats/', views.get_system_stats, name='get_system_stats'),
     path('export-system-stats/', views.export_system_stats, name='export_system_stats'),
     
     # Record Access
