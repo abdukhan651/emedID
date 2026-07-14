@@ -45,15 +45,11 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v3
-        with:
-          version: 9
-
       - name: Install Frontend Dependencies
         working-directory: ./frontend
-        run: pnpm install
+        run: npm install
 
       - name: Next.js Build
         working-directory: ./frontend
-        run: pnpm run build
+        run: npm run build
+

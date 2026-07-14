@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, Suspense } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -16,7 +16,7 @@ import { FaydaAuth } from "@/lib/fayda-auth"
 import { getBreadcrumbs } from "@/lib/breadcrumbs"
 import { apiService } from "@/lib/api"
 
-export default function LoginPage() {
+function LoginPageContent() {
   const [isLoading, setIsLoading] = useState(false)
   const [defaultTab, setDefaultTab] = useState("biometric")
   const [showDemoAlert, setShowDemoAlert] = useState(false)
@@ -398,6 +398,14 @@ export default function LoginPage() {
         </p>
       </div>
     </div>
-    
   )
 }
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading login page...</div>}>
+      <LoginPageContent />
+    </Suspense>
+  )
+}
+

@@ -226,22 +226,22 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 # Fayda OIDC Settings
-FAYDA_CLIENT_ID = config('FAYDA_CLIENT_ID')
-FAYDA_REDIRECT_URI = config('FAYDA_REDIRECT_URI')
-FAYDA_AUTHORIZATION_ENDPOINT = config('FAYDA_AUTHORIZATION_ENDPOINT')
-FAYDA_TOKEN_ENDPOINT = config('FAYDA_TOKEN_ENDPOINT')
-FAYDA_USERINFO_ENDPOINT = config('FAYDA_USERINFO_ENDPOINT')
-FAYDA_PRIVATE_KEY = config('FAYDA_PRIVATE_KEY')
+FAYDA_CLIENT_ID = config('FAYDA_CLIENT_ID', default='mock-client-id')
+FAYDA_REDIRECT_URI = config('FAYDA_REDIRECT_URI', default='http://localhost:3000/callback')
+FAYDA_AUTHORIZATION_ENDPOINT = config('FAYDA_AUTHORIZATION_ENDPOINT', default='https://esignet.ida.fayda.et/authorize')
+FAYDA_TOKEN_ENDPOINT = config('FAYDA_TOKEN_ENDPOINT', default='https://esignet.ida.fayda.et/v1/esignet/oauth/v2/token')
+FAYDA_USERINFO_ENDPOINT = config('FAYDA_USERINFO_ENDPOINT', default='https://esignet.ida.fayda.et/v1/esignet/oidc/userinfo')
+FAYDA_PRIVATE_KEY = config('FAYDA_PRIVATE_KEY', default='mock-private-key')
 FAYDA_EXPIRATION_TIME = config('FAYDA_EXPIRATION_TIME', default=15, cast=int)
 FAYDA_ALGORITHM = config('FAYDA_ALGORITHM', default='RS256')
-FAYDA_CLIENT_ASSERTION_TYPE = config('FAYDA_CLIENT_ASSERTION_TYPE')
+FAYDA_CLIENT_ASSERTION_TYPE = config('FAYDA_CLIENT_ASSERTION_TYPE', default='urn:ietf:params:oauth:client-assertion-type:jwt-bearer')
 
 # Test Fayda IDs
-FAYDA_TEST_ID_1 = config('FAYDA_TEST_ID_1')
-FAYDA_TEST_ID_2 = config('FAYDA_TEST_ID_2')
+FAYDA_TEST_ID_1 = config('FAYDA_TEST_ID_1', default='6140798523917519')
+FAYDA_TEST_ID_2 = config('FAYDA_TEST_ID_2', default='3126894653473958')
 
 # Development/Testing Settings
-FAYDA_TEST_MODE = config('FAYDA_TEST_MODE', default=False, cast=bool)
+FAYDA_TEST_MODE = config('FAYDA_TEST_MODE', default=True, cast=bool)
 FAYDA_FALLBACK_AUTH = config('FAYDA_FALLBACK_AUTH', default=True, cast=bool)
 
 
@@ -250,10 +250,10 @@ EMAIL_USE_SSL = config('EMAIL_USE_SSL', default=True, cast=bool)
 
 
 # Email Configuration
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = config('EMAIL_HOST')
-EMAIL_PORT = config('EMAIL_PORT', cast=int)
-EMAIL_USE_TLS = config('EMAIL_USE_TLS', cast=bool)
-EMAIL_HOST_USER = config('EMAIL_USER')
-EMAIL_HOST_PASSWORD = config('EMAIL_PASS')
-DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL')  # Must match EMAIL_USER!
+EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.locmem.EmailBackend')
+EMAIL_HOST = config('EMAIL_HOST', default='smtp.example.com')
+EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
+EMAIL_HOST_USER = config('EMAIL_USER', default='test@emedid.et')
+EMAIL_HOST_PASSWORD = config('EMAIL_PASS', default='password')
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='noreply@emedid.et')
+

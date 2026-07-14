@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -37,7 +37,7 @@ interface MedicationItem {
   duration: string;
 }
 
-export default function VisitRecordPage() {
+function VisitRecordPageContent() {
   const searchParams = useSearchParams()
   const patientParam = searchParams.get('patient')
   
@@ -506,4 +506,13 @@ export default function VisitRecordPage() {
       </div>
     </div>
   )
-} 
+}
+
+export default function VisitRecordPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading visit record...</div>}>
+      <VisitRecordPageContent />
+    </Suspense>
+  )
+}
+ 
