@@ -1,0 +1,1004 @@
+diff --git a/backend/healthcare/test_prescription_dispense_api.py b/backend/healthcare/test_prescription_dispense_api.py
+new file mode 100644
+index 0000000..85793c8
+--- /dev/null
++++ b/backend/healthcare/test_prescription_dispense_api.py
+@@ -0,0 +1,565 @@
++from datetime import date, timedelta
++
++from django.contrib.auth import get_user_model
++from django.test import TestCase
++from rest_framework.test import APIClient
++
++from healthcare.models import HealthcareFacility, Patient, Prescription
++from users.models import UserRole
++
++User = get_user_model()
++
++
++class PrescriptionDispenseAPITest(TestCase):
++    def setUp(self):
++        self.client = APIClient()
++        self.facility = HealthcareFacility.objects.create(
++            facility_id='PHARM-API-001',
++            name='Tikur Anbessa Pharmacy',
++            facility_type=HealthcareFacility.FacilityType.PHARMACY,
++            registration_status=HealthcareFacility.RegistrationStatus.ACTIVE,
++            address='King George VI Street',
++            city='Addis Ababa',
++            region='Addis Ababa',
++            phone_number='+251911000001',
++            administrator_name='Pharmacy Admin',
++            administrator_contact='+251911000002',
++            administrator_email='admin@tikur.example',
++            has_pharmacy_services=True,
++        )
++        self.other_facility = HealthcareFacility.objects.create(
++            facility_id='PHARM-API-002',
++            name='St Paul Pharmacy',
++            facility_type=HealthcareFacility.FacilityType.PHARMACY,
++            registration_status=HealthcareFacility.RegistrationStatus.ACTIVE,
++            address='Swaziland Street',
++            city='Addis Ababa',
++            region='Addis Ababa',
++            phone_number='+251911000003',
++            administrator_name='Second Admin',
++            administrator_contact='+251911000004',
++            administrator_email='admin@stpaul.example',
++            has_pharmacy_services=True,
++        )
++        self.patient_user = self._user('api_patient', User.Role.PATIENT)
++        self.other_patient_user = self._user('api_other_patient', User.Role.PATIENT)
++        self.pharmacist = self._user('api_pharmacist', User.Role.PHARMACIST)
++        self.admin = self._user('api_admin', User.Role.ADMIN)
++        self.doctor = self._user('api_doctor', User.Role.DOCTOR)
++        self.patient = Patient.objects.create(user=self.patient_user, blood_type='A+')
++        self.other_patient = Patient.objects.create(user=self.other_patient_user, blood_type='B+')
++        self.prescription = self._prescription(self.patient, refills_remaining=2)
++
++    def _user(self, username, role):
++        user = User.objects.create_user(
++            username=username,
++            email=f'{username}@example.com',
++            password='Password123!',
++            first_name=username,
++            last_name='User',
++        )
++        UserRole.objects.create(user=user, role=role, is_primary=True, is_verified=True)
++        return user
++
++    def _prescription(self, patient, **overrides):
++        defaults = {
++            'patient': patient,
++            'medication_name': 'Amoxicillin',
++            'generic_name': 'Amoxicillin',
++            'dosage': '500mg',
++            'frequency': 'Twice daily',
++            'duration': '7 days',
++            'quantity': '14 capsules',
++            'prescribed_by': 'Dr. Senait',
++            'prescribed_date': date(2021, 3, 15),
++            'expiry_date': date.today() + timedelta(days=30),
++            'status': 'active',
++            'refills_remaining': 2,
++        }
++        defaults.update(overrides)
++        return Prescription.objects.create(**defaults)
++
++    def _payload(self, **overrides):
++        payload = {
++            'facility': self.facility.id,
++            'quantity_dispensed': 14,
++            'dispensed_by_name': 'Aster Bekele',
++            'batch_number': 'BATCH-API-001',
++            'notes': 'Monthly refill',
++        }
++        payload.update(overrides)
++        return payload
++
++    def _dispense_url(self, prescription=None):
++        prescription = prescription or self.prescription
++        return f'/api/healthcare/prescriptions/{prescription.id}/dispense/'
++
++    def test_pharmacist_can_dispense_active_prescription(self):
++        self.client.force_authenticate(user=self.pharmacist)
++
++        response = self.client.post(self._dispense_url(), self._payload(), format='json')
++
++        self.assertEqual(response.status_code, 201)
++        self.assertTrue(response.data['success'])
++        prescription_data = response.data['data']['prescription']
++        dispense_data = response.data['data']['dispense']
++        self.assertEqual(prescription_data['id'], str(self.prescription.id))
++        self.assertEqual(prescription_data['status'], 'active')
++        self.assertEqual(prescription_data['refills_remaining'], 1)
++        self.assertEqual(prescription_data['dispense_count'], 1)
++        self.assertIsNotNone(prescription_data['last_dispensed_at'])
++        self.assertEqual(dispense_data['prescription'], str(self.prescription.id))
++        self.assertEqual(dispense_data['facility'], self.facility.id)
++        self.assertEqual(dispense_data['facility_name'], 'Tikur Anbessa Pharmacy')
++        self.assertEqual(dispense_data['quantity_dispensed'], 14)
++        self.assertEqual(dispense_data['dispensed_by'], self.pharmacist.id)
++        self.assertEqual(dispense_data['dispensed_by_name'], 'Aster Bekele')
++        self.assertEqual(dispense_data['batch_number'], 'BATCH-API-001')
++        self.assertEqual(dispense_data['notes'], 'Monthly refill')
++        self.assertIsNotNone(dispense_data['id'])
++        self.assertIsNotNone(dispense_data['dispensed_at'])
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 1)
++
++    def test_notes_are_optional_and_default_to_an_empty_string(self):
++        self.client.force_authenticate(user=self.pharmacist)
++        payload = self._payload()
++        payload.pop('notes')
++
++        response = self.client.post(self._dispense_url(), payload, format='json')
++
++        self.assertEqual(response.status_code, 201)
++        self.assertEqual(response.data['data']['dispense']['notes'], '')
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 1)
++
++    def test_admin_can_dispense_active_prescription(self):
++        self.client.force_authenticate(user=self.admin)
++
++        response = self.client.post(
++            self._dispense_url(),
++            self._payload(batch_number='BATCH-ADMIN-001'),
++            format='json',
++        )
++
++        self.assertEqual(response.status_code, 201)
++        self.assertEqual(response.data['data']['dispense']['dispensed_by'], self.admin.id)
++
++    def test_doctor_cannot_dispense_prescription(self):
++        self.client.force_authenticate(user=self.doctor)
++
++        response = self.client.post(self._dispense_url(), self._payload(), format='json')
++
++        self.assertEqual(response.status_code, 403)
++        self.assertEqual(
++            response.data,
++            {
++                'success': False,
++                'error': 'Only pharmacists and administrators can dispense prescriptions.',
++            },
++        )
++
++    def test_patient_cannot_dispense_prescription(self):
++        self.client.force_authenticate(user=self.patient_user)
++
++        response = self.client.post(self._dispense_url(), self._payload(), format='json')
++
++        self.assertEqual(response.status_code, 403)
++        self.assertEqual(
++            response.data['error'],
++            'Only pharmacists and administrators can dispense prescriptions.',
++        )
++
++    def test_unauthenticated_dispense_returns_401(self):
++        response = self.client.post(self._dispense_url(), self._payload(), format='json')
++
++        self.assertEqual(response.status_code, 401)
++
++    def test_missing_required_fields_return_400(self):
++        self.client.force_authenticate(user=self.pharmacist)
++
++        response = self.client.post(self._dispense_url(), {}, format='json')
++
++        self.assertEqual(response.status_code, 400)
++        self.assertIn('facility', response.data)
++        self.assertIn('quantity_dispensed', response.data)
++        self.assertIn('dispensed_by_name', response.data)
++        self.assertIn('batch_number', response.data)
++
++    def test_non_positive_quantity_returns_400(self):
++        self.client.force_authenticate(user=self.pharmacist)
++
++        response = self.client.post(
++            self._dispense_url(),
++            self._payload(quantity_dispensed=0),
++            format='json',
++        )
++
++        self.assertEqual(response.status_code, 400)
++        self.assertIn('quantity_dispensed', response.data)
++
++    def test_unknown_facility_returns_400(self):
++        self.client.force_authenticate(user=self.pharmacist)
++
++        response = self.client.post(
++            self._dispense_url(),
++            self._payload(facility=999999),
++            format='json',
++        )
++
++        self.assertEqual(response.status_code, 400)
++        self.assertIn('facility', response.data)
++
++    def test_expired_prescription_returns_400(self):
++        expired = self._prescription(
++            self.patient,
++            medication_name='Expired Amoxicillin',
++            expiry_date=date.today() - timedelta(days=1),
++        )
++        self.client.force_authenticate(user=self.pharmacist)
++
++        response = self.client.post(self._dispense_url(expired), self._payload(), format='json')
++
++        self.assertEqual(response.status_code, 400)
++        self.assertEqual(response.data['error'], 'Expired prescriptions cannot be dispensed.')
++
++    def test_completed_prescription_returns_400(self):
++        completed = self._prescription(
++            self.patient,
++            medication_name='Completed Amoxicillin',
++            status='completed',
++        )
++        self.client.force_authenticate(user=self.pharmacist)
++
++        response = self.client.post(self._dispense_url(completed), self._payload(), format='json')
++
++        self.assertEqual(response.status_code, 400)
++        self.assertEqual(response.data['error'], 'Only active prescriptions can be dispensed.')
++
++    def test_exhausted_prescription_returns_400(self):
++        exhausted = self._prescription(
++            self.patient,
++            medication_name='Exhausted Amoxicillin',
++            refills_remaining=0,
++        )
++        self.client.force_authenticate(user=self.pharmacist)
++
++        response = self.client.post(self._dispense_url(exhausted), self._payload(), format='json')
++
++        self.assertEqual(response.status_code, 400)
++        self.assertEqual(response.data['error'], 'No refills remaining for this prescription.')
++
++    def test_duplicate_prescription_facility_batch_returns_409(self):
++        self.client.force_authenticate(user=self.pharmacist)
++        first = self.client.post(self._dispense_url(), self._payload(), format='json')
++
++        second = self.client.post(self._dispense_url(), self._payload(), format='json')
++
++        self.assertEqual(first.status_code, 201)
++        self.assertEqual(second.status_code, 409)
++        self.assertEqual(
++            second.data['error'],
++            'This prescription batch has already been dispensed at this facility.',
++        )
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 1)
++
++    def test_same_batch_at_different_facility_is_allowed(self):
++        self.client.force_authenticate(user=self.pharmacist)
++        first = self.client.post(self._dispense_url(), self._payload(), format='json')
++
++        second = self.client.post(
++            self._dispense_url(),
++            self._payload(facility=self.other_facility.id),
++            format='json',
++        )
++
++        self.assertEqual(first.status_code, 201)
++        self.assertEqual(second.status_code, 201)
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 0)
++
++    def test_final_refill_succeeds_and_next_attempt_fails(self):
++        prescription = self._prescription(self.patient, medication_name='Last Refill', refills_remaining=1)
++        self.client.force_authenticate(user=self.pharmacist)
++
++        final_response = self.client.post(
++            self._dispense_url(prescription),
++            self._payload(batch_number='BATCH-FINAL-001'),
++            format='json',
++        )
++        exhausted_response = self.client.post(
++            self._dispense_url(prescription),
++            self._payload(batch_number='BATCH-FINAL-002'),
++            format='json',
++        )
++
++        self.assertEqual(final_response.status_code, 201)
++        self.assertEqual(final_response.data['data']['prescription']['refills_remaining'], 0)
++        self.assertEqual(exhausted_response.status_code, 400)
++        self.assertEqual(exhausted_response.data['error'], 'No refills remaining for this prescription.')
++        prescription.refresh_from_db()
++
++    def test_prescription_detail_includes_dispense_summary_and_history(self):
++        self.client.force_authenticate(user=self.pharmacist)
++        self.client.post(
++            self._dispense_url(),
++            self._payload(batch_number='BATCH-OLDER-001'),
++            format='json',
++        )
++        self.client.post(
++            self._dispense_url(),
++            self._payload(batch_number='BATCH-NEWER-001'),
++            format='json',
++        )
++
++        response = self.client.get(f'/api/healthcare/prescriptions/{self.prescription.id}/')
++
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.data['dispense_count'], 2)
++        self.assertIsNotNone(response.data['last_dispensed_at'])
++        self.assertEqual(len(response.data['dispense_history']), 2)
++        self.assertEqual(response.data['dispense_history'][0]['batch_number'], 'BATCH-NEWER-001')
++        self.assertEqual(response.data['dispense_history'][1]['batch_number'], 'BATCH-OLDER-001')
++
++    def test_patient_dispense_history_returns_only_own_events(self):
++        other_prescription = self._prescription(
++            self.other_patient,
++            medication_name='Other Patient Medication',
++        )
++        self.client.force_authenticate(user=self.pharmacist)
++        self.client.post(
++            self._dispense_url(self.prescription),
++            self._payload(batch_number='BATCH-PATIENT-001'),
++            format='json',
++        )
++        self.client.post(
++            self._dispense_url(other_prescription),
++            self._payload(batch_number='BATCH-OTHER-001'),
++            format='json',
++        )
++
++        self.client.force_authenticate(user=self.patient_user)
++        response = self.client.get('/api/healthcare/prescriptions/dispense-history/')
++
++        self.assertEqual(response.status_code, 200)
++        self.assertTrue(response.data['success'])
++        self.assertEqual(response.data['count'], 1)
++        self.assertEqual(response.data['data'][0]['prescription'], str(self.prescription.id))
++        self.assertEqual(response.data['data'][0]['medication_name'], 'Amoxicillin')
++        self.assertEqual(response.data['data'][0]['batch_number'], 'BATCH-PATIENT-001')
++
++    def test_patient_dispense_history_is_ordered_newest_first(self):
++        self.client.force_authenticate(user=self.pharmacist)
++        self.client.post(
++            self._dispense_url(),
++            self._payload(batch_number='BATCH-HISTORY-OLDER-001'),
++            format='json',
++        )
++        self.client.post(
++            self._dispense_url(),
++            self._payload(batch_number='BATCH-HISTORY-NEWER-001'),
++            format='json',
++        )
++        self.client.force_authenticate(user=self.patient_user)
++
++        response = self.client.get('/api/healthcare/prescriptions/dispense-history/')
++
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.data['count'], 2)
++        self.assertEqual(response.data['data'][0]['batch_number'], 'BATCH-HISTORY-NEWER-001')
++        self.assertEqual(response.data['data'][1]['batch_number'], 'BATCH-HISTORY-OLDER-001')
++    def test_pharmacist_can_filter_dispense_history_by_patient_id(self):
++        other_prescription = self._prescription(
++            self.other_patient,
++            medication_name='Pharmacist History Filter',
++            refills_remaining=1,
++        )
++        self.client.force_authenticate(user=self.pharmacist)
++        self.client.post(
++            self._dispense_url(other_prescription),
++            self._payload(batch_number='BATCH-PHARMACIST-HISTORY-001'),
++            format='json',
++        )
++
++        response = self.client.get(
++            f'/api/healthcare/prescriptions/dispense-history/?patient_id={self.other_patient.id}'
++        )
++
++        self.assertEqual(response.status_code, 200)
++        self.assertTrue(response.data['success'])
++        self.assertEqual(response.data['count'], 1)
++        self.assertEqual(response.data['data'][0]['prescription'], str(other_prescription.id))
++
++    def test_admin_can_filter_dispense_history_by_patient_id(self):
++        other_prescription = self._prescription(
++            self.other_patient,
++            medication_name='Other Patient Medication',
++        )
++        self.client.force_authenticate(user=self.pharmacist)
++        self.client.post(
++            self._dispense_url(self.prescription),
++            self._payload(batch_number='BATCH-HISTORY-001'),
++            format='json',
++        )
++        self.client.post(
++            self._dispense_url(other_prescription),
++            self._payload(batch_number='BATCH-HISTORY-002'),
++            format='json',
++        )
++
++        self.client.force_authenticate(user=self.admin)
++        response = self.client.get(
++            f'/api/healthcare/prescriptions/dispense-history/?patient_id={self.other_patient.id}'
++        )
++
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.data['count'], 1)
++        self.assertEqual(response.data['data'][0]['prescription'], str(other_prescription.id))
++
++    def test_pharmacist_can_view_dispense_summary(self):
++        self.client.force_authenticate(user=self.pharmacist)
++        self.client.post(
++            self._dispense_url(),
++            self._payload(batch_number='BATCH-SUMMARY-001', quantity_dispensed=14),
++            format='json',
++        )
++        self.client.post(
++            self._dispense_url(),
++            self._payload(batch_number='BATCH-SUMMARY-002', quantity_dispensed=7),
++            format='json',
++        )
++
++        response = self.client.get('/api/healthcare/prescriptions/dispense-summary/')
++
++        self.assertEqual(response.status_code, 200)
++        self.assertTrue(response.data['success'])
++        data = response.data['data']
++        self.assertEqual(data['total_dispenses'], 2)
++        self.assertEqual(data['total_quantity_dispensed'], 21)
++        self.assertEqual(data['unique_prescriptions_dispensed'], 1)
++        self.assertEqual(data['unique_patients_served'], 1)
++        self.assertEqual(len(data['recent_batches']), 2)
++        self.assertEqual(data['recent_batches'][0]['batch_number'], 'BATCH-SUMMARY-002')
++        self.assertEqual(data['recent_batches'][1]['batch_number'], 'BATCH-SUMMARY-001')
++        self.assertEqual(data['low_refill_prescriptions'][0]['id'], str(self.prescription.id))
++        self.assertEqual(data['low_refill_prescriptions'][0]['refills_remaining'], 0)
++
++    def test_admin_can_filter_dispense_summary_by_facility(self):
++        self.client.force_authenticate(user=self.pharmacist)
++        self.client.post(
++            self._dispense_url(),
++            self._payload(batch_number='BATCH-FACILITY-001', quantity_dispensed=10),
++            format='json',
++        )
++        self.client.post(
++            self._dispense_url(),
++            self._payload(
++                facility=self.other_facility.id,
++                batch_number='BATCH-FACILITY-002',
++                quantity_dispensed=5,
++            ),
++            format='json',
++        )
++
++        self.client.force_authenticate(user=self.admin)
++        response = self.client.get(
++            f'/api/healthcare/prescriptions/dispense-summary/?facility_id={self.other_facility.id}'
++        )
++
++        self.assertEqual(response.status_code, 200)
++        data = response.data['data']
++        self.assertEqual(data['total_dispenses'], 1)
++        self.assertEqual(data['total_quantity_dispensed'], 5)
++        self.assertEqual(data['recent_batches'][0]['facility'], self.other_facility.id)
++        self.assertEqual(data['recent_batches'][0]['facility_name'], 'St Paul Pharmacy')
++
++    def test_admin_can_filter_dispense_summary_by_patient(self):
++        other_prescription = self._prescription(
++            self.other_patient,
++            medication_name='Other Patient Summary Medication',
++        )
++        self.client.force_authenticate(user=self.pharmacist)
++        self.client.post(
++            self._dispense_url(self.prescription),
++            self._payload(batch_number='BATCH-SUMMARY-PATIENT-001', quantity_dispensed=11),
++            format='json',
++        )
++        self.client.post(
++            self._dispense_url(other_prescription),
++            self._payload(batch_number='BATCH-SUMMARY-PATIENT-002', quantity_dispensed=9),
++            format='json',
++        )
++
++        self.client.force_authenticate(user=self.admin)
++        response = self.client.get(
++            f'/api/healthcare/prescriptions/dispense-summary/?patient_id={self.other_patient.id}'
++        )
++
++        self.assertEqual(response.status_code, 200)
++        data = response.data['data']
++        self.assertEqual(data['total_dispenses'], 1)
++        self.assertEqual(data['total_quantity_dispensed'], 9)
++        self.assertEqual(data['unique_patients_served'], 1)
++        self.assertEqual(data['low_refill_prescriptions'][0]['id'], str(other_prescription.id))
++
++    def test_summary_limits_recent_batches_to_five_newest_events(self):
++        prescription = self._prescription(
++            self.patient,
++            medication_name='Recent Batch Limit',
++            refills_remaining=6,
++        )
++        self.client.force_authenticate(user=self.pharmacist)
++
++        for number in range(6):
++            response = self.client.post(
++                self._dispense_url(prescription),
++                self._payload(batch_number=f'BATCH-LIMIT-{number:03d}'),
++                format='json',
++            )
++            self.assertEqual(response.status_code, 201)
++
++        response = self.client.get('/api/healthcare/prescriptions/dispense-summary/')
++        recent_batches = response.data['data']['recent_batches']
++
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(len(recent_batches), 5)
++        self.assertEqual(recent_batches[0]['batch_number'], 'BATCH-LIMIT-005')
++        self.assertEqual(recent_batches[-1]['batch_number'], 'BATCH-LIMIT-001')
++    def test_doctor_cannot_view_dispense_summary_endpoint(self):
++        self.client.force_authenticate(user=self.doctor)
++
++        response = self.client.get('/api/healthcare/prescriptions/dispense-summary/')
++
++        self.assertEqual(response.status_code, 403)
++        self.assertEqual(
++            response.data,
++            {
++                'success': False,
++                'error': 'Only pharmacists and administrators can view dispense summaries.',
++            },
++        )
++
++    def test_invalid_summary_filters_return_400(self):
++        self.client.force_authenticate(user=self.admin)
++
++        bad_facility = self.client.get('/api/healthcare/prescriptions/dispense-summary/?facility_id=999999')
++        bad_patient = self.client.get('/api/healthcare/prescriptions/dispense-summary/?patient_id=999999')
++
++        self.assertEqual(bad_facility.status_code, 400)
++        self.assertIn('facility_id', bad_facility.data)
++        self.assertEqual(bad_patient.status_code, 400)
++        self.assertIn('patient_id', bad_patient.data)
++    def test_doctor_cannot_view_dispense_history_endpoint(self):
++        self.client.force_authenticate(user=self.doctor)
++
++        response = self.client.get('/api/healthcare/prescriptions/dispense-history/')
++
++        self.assertEqual(response.status_code, 403)
++        self.assertEqual(
++            response.data,
++            {
++                'success': False,
++                'error': 'Only patients, pharmacists, and administrators can view dispense history.',
++            },
++        )
+diff --git a/backend/healthcare/test_prescription_dispense_services.py b/backend/healthcare/test_prescription_dispense_services.py
+new file mode 100644
+index 0000000..d0e79e0
+--- /dev/null
++++ b/backend/healthcare/test_prescription_dispense_services.py
+@@ -0,0 +1,297 @@
++from datetime import date, timedelta
++
++from django.contrib.auth import get_user_model
++from django.core.exceptions import ValidationError
++from django.test import TestCase
++
++from healthcare.models import HealthcareFacility, Patient, Prescription
++from healthcare.services import PrescriptionDispenseService
++from users.models import UserRole
++
++User = get_user_model()
++
++
++class PrescriptionDispenseServiceTest(TestCase):
++    def setUp(self):
++        self.facility = HealthcareFacility.objects.create(
++            facility_id='PHARM-SVC-001',
++            name='Zewditu Pharmacy',
++            facility_type=HealthcareFacility.FacilityType.PHARMACY,
++            registration_status=HealthcareFacility.RegistrationStatus.ACTIVE,
++            address='Ras Desta Damtew Street',
++            city='Addis Ababa',
++            region='Addis Ababa',
++            phone_number='+251922000001',
++            administrator_name='Service Admin',
++            administrator_contact='+251922000002',
++            administrator_email='service-admin@example.com',
++            has_pharmacy_services=True,
++        )
++        self.actor = User.objects.create_user(
++            username='svc_pharmacist',
++            email='svc_pharmacist@example.com',
++            password='Password123!',
++            first_name='Service',
++            last_name='Pharmacist',
++        )
++        UserRole.objects.create(user=self.actor, role=User.Role.PHARMACIST, is_primary=True)
++        self.patient_user = User.objects.create_user(
++            username='svc_patient',
++            email='svc_patient@example.com',
++            password='Password123!',
++            first_name='Service',
++            last_name='Patient',
++        )
++        UserRole.objects.create(user=self.patient_user, role=User.Role.PATIENT, is_primary=True)
++        self.patient = Patient.objects.create(user=self.patient_user, blood_type='O+')
++        self.prescription = self._prescription(refills_remaining=2)
++
++    def _prescription(self, **overrides):
++        defaults = {
++            'patient': self.patient,
++            'medication_name': 'Metformin',
++            'generic_name': 'Metformin',
++            'dosage': '500mg',
++            'frequency': 'Once daily',
++            'duration': '30 days',
++            'quantity': '30 tablets',
++            'prescribed_by': 'Dr. Alem',
++            'prescribed_date': date(2021, 3, 15),
++            'expiry_date': date.today() + timedelta(days=45),
++            'status': 'active',
++            'refills_remaining': 2,
++        }
++        defaults.update(overrides)
++        return Prescription.objects.create(**defaults)
++
++    def _dispense(self, prescription=None, **overrides):
++        kwargs = {
++            'facility': self.facility,
++            'quantity_dispensed': 30,
++            'dispensed_by_name': 'Mekdes Tadesse',
++            'batch_number': 'BATCH-SVC-001',
++            'notes': 'Service dispense',
++            'actor': self.actor,
++        }
++        kwargs.update(overrides)
++        return PrescriptionDispenseService.dispense_prescription(
++            prescription or self.prescription,
++            **kwargs,
++        )
++
++    def test_dispense_prescription_returns_contract_shape(self):
++        result = self._dispense()
++
++        self.assertEqual(set(result.keys()), {'prescription', 'dispense', 'refills_remaining', 'dispense_count'})
++        self.assertEqual(result['prescription'].id, self.prescription.id)
++        self.assertEqual(result['dispense'].prescription_id, self.prescription.id)
++        self.assertEqual(result['dispense'].facility_id, self.facility.id)
++        self.assertEqual(result['dispense'].dispensed_by_id, self.actor.id)
++        self.assertEqual(result['dispense'].dispensed_by_name, 'Mekdes Tadesse')
++        self.assertEqual(result['dispense'].batch_number, 'BATCH-SVC-001')
++        self.assertEqual(result['dispense'].quantity_dispensed, 30)
++        self.assertEqual(result['refills_remaining'], 1)
++        self.assertEqual(result['dispense_count'], 1)
++
++    def test_successful_dispense_decrements_refills_once(self):
++        self._dispense()
++
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 1)
++        self.assertEqual(PrescriptionDispenseService.get_dispense_summary()['total_dispenses'], 1)
++
++    def test_final_refill_is_allowed(self):
++        prescription = self._prescription(medication_name='Final Metformin', refills_remaining=1)
++
++        result = self._dispense(prescription, batch_number='BATCH-FINAL-SVC')
++
++        prescription.refresh_from_db()
++        self.assertEqual(result['refills_remaining'], 0)
++        self.assertEqual(prescription.refills_remaining, 0)
++        self.assertEqual(PrescriptionDispenseService.get_dispense_summary()['total_dispenses'], 1)
++
++    def test_exhausted_prescription_raises_validation_error(self):
++        prescription = self._prescription(medication_name='No Refill Metformin', refills_remaining=0)
++
++        with self.assertRaisesMessage(ValidationError, 'No refills remaining for this prescription.'):
++            self._dispense(prescription, batch_number='BATCH-EXHAUSTED')
++
++        self.assertEqual(PrescriptionDispenseService.get_dispense_summary()['total_dispenses'], 0)
++
++    def test_inactive_prescription_raises_validation_error(self):
++        prescription = self._prescription(medication_name='Stopped Metformin', status='discontinued')
++
++        with self.assertRaisesMessage(ValidationError, 'Only active prescriptions can be dispensed.'):
++            self._dispense(prescription, batch_number='BATCH-INACTIVE')
++
++    def test_expired_prescription_raises_validation_error(self):
++        prescription = self._prescription(
++            medication_name='Expired Metformin',
++            expiry_date=date.today() - timedelta(days=1),
++        )
++
++        with self.assertRaisesMessage(ValidationError, 'Expired prescriptions cannot be dispensed.'):
++            self._dispense(prescription, batch_number='BATCH-EXPIRED')
++
++    def test_non_positive_quantity_raises_validation_error(self):
++        with self.assertRaisesMessage(ValidationError, 'Quantity dispensed must be a positive integer.'):
++            self._dispense(quantity_dispensed=0)
++
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 2)
++        self.assertEqual(PrescriptionDispenseService.get_dispense_summary()['total_dispenses'], 0)
++
++    def test_blank_dispensed_by_name_raises_validation_error(self):
++        with self.assertRaisesMessage(ValidationError, 'Dispensed by name is required.'):
++            self._dispense(dispensed_by_name='   ')
++
++    def test_blank_batch_number_raises_validation_error(self):
++        with self.assertRaisesMessage(ValidationError, 'Batch number is required.'):
++            self._dispense(batch_number='   ')
++
++    def test_duplicate_prescription_facility_batch_raises_duplicate_error(self):
++        self._dispense()
++
++        with self.assertRaisesMessage(
++            PrescriptionDispenseService.DuplicateDispenseError,
++            'This prescription batch has already been dispensed at this facility.',
++        ):
++            self._dispense()
++
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 1)
++        self.assertEqual(PrescriptionDispenseService.get_dispense_summary()['total_dispenses'], 1)
++
++    def test_dispense_summary_counts_events_quantity_prescriptions_and_patients(self):
++        other_user = User.objects.create_user(
++            username='svc_summary_other_patient',
++            email='svc_summary_other_patient@example.com',
++            password='Password123!',
++            first_name='Summary',
++            last_name='Other',
++        )
++        UserRole.objects.create(user=other_user, role=User.Role.PATIENT, is_primary=True)
++        other_patient = Patient.objects.create(user=other_user, blood_type='AB+')
++        other_prescription = Prescription.objects.create(
++            patient=other_patient,
++            medication_name='Atorvastatin',
++            generic_name='Atorvastatin',
++            dosage='20mg',
++            frequency='Nightly',
++            duration='30 days',
++            quantity='30 tablets',
++            prescribed_by='Dr. Alem',
++            prescribed_date=date(2021, 3, 15),
++            expiry_date=date.today() + timedelta(days=45),
++            status='active',
++            refills_remaining=1,
++        )
++        self._dispense(batch_number='BATCH-SUMMARY-SVC-001', quantity_dispensed=30)
++        self._dispense(
++            other_prescription,
++            batch_number='BATCH-SUMMARY-SVC-002',
++            quantity_dispensed=15,
++        )
++
++        summary = PrescriptionDispenseService.get_dispense_summary()
++
++        self.assertEqual(summary['total_dispenses'], 2)
++        self.assertEqual(summary['total_quantity_dispensed'], 45)
++        self.assertEqual(summary['unique_prescriptions_dispensed'], 2)
++        self.assertEqual(summary['unique_patients_served'], 2)
++        self.assertEqual(len(summary['recent_batches']), 2)
++        self.assertEqual(summary['recent_batches'][0]['batch_number'], 'BATCH-SUMMARY-SVC-002')
++        self.assertEqual(summary['recent_batches'][1]['batch_number'], 'BATCH-SUMMARY-SVC-001')
++        self.assertEqual(set(summary['recent_batches'][0]), {
++            'batch_number', 'facility', 'facility_name', 'dispensed_at',
++        })
++        self.assertEqual(set(summary['low_refill_prescriptions'][0]), {
++            'id', 'patient', 'patient_name', 'medication_name',
++            'refills_remaining', 'status',
++        })
++
++    def test_dispense_summary_filters_by_facility(self):
++        other_facility = HealthcareFacility.objects.create(
++            facility_id='PHARM-SVC-002',
++            name='Alert Pharmacy',
++            facility_type=HealthcareFacility.FacilityType.PHARMACY,
++            registration_status=HealthcareFacility.RegistrationStatus.ACTIVE,
++            address='Churchill Avenue',
++            city='Addis Ababa',
++            region='Addis Ababa',
++            phone_number='+251933000001',
++            administrator_name='Alert Admin',
++            administrator_contact='+251933000002',
++            administrator_email='alert-admin@example.com',
++            has_pharmacy_services=True,
++        )
++        self._dispense(batch_number='BATCH-FILTER-SVC-001', quantity_dispensed=30)
++        self._dispense(
++            batch_number='BATCH-FILTER-SVC-002',
++            quantity_dispensed=10,
++            facility=other_facility,
++        )
++
++        summary = PrescriptionDispenseService.get_dispense_summary(facility=other_facility)
++
++        self.assertEqual(summary['total_dispenses'], 1)
++        self.assertEqual(summary['total_quantity_dispensed'], 10)
++        self.assertEqual(summary['recent_batches'][0]['facility'], other_facility.id)
++        self.assertEqual(summary['recent_batches'][0]['facility_name'], 'Alert Pharmacy')
++
++    def test_dispense_summary_filters_by_patient(self):
++        other_user = User.objects.create_user(
++            username='svc_filter_other_patient',
++            email='svc_filter_other_patient@example.com',
++            password='Password123!',
++            first_name='Filter',
++            last_name='Other',
++        )
++        UserRole.objects.create(user=other_user, role=User.Role.PATIENT, is_primary=True)
++        other_patient = Patient.objects.create(user=other_user, blood_type='A-')
++        other_prescription = Prescription.objects.create(
++            patient=other_patient,
++            medication_name='Losartan',
++            generic_name='Losartan',
++            dosage='50mg',
++            frequency='Daily',
++            duration='30 days',
++            quantity='30 tablets',
++            prescribed_by='Dr. Alem',
++            prescribed_date=date(2021, 3, 15),
++            expiry_date=date.today() + timedelta(days=45),
++            status='active',
++            refills_remaining=1,
++        )
++        self._dispense(batch_number='BATCH-PATIENT-SVC-001', quantity_dispensed=30)
++        self._dispense(
++            other_prescription,
++            batch_number='BATCH-PATIENT-SVC-002',
++            quantity_dispensed=20,
++        )
++
++        summary = PrescriptionDispenseService.get_dispense_summary(patient=other_patient)
++
++        self.assertEqual(summary['total_dispenses'], 1)
++        self.assertEqual(summary['total_quantity_dispensed'], 20)
++        self.assertEqual(summary['unique_patients_served'], 1)
++        self.assertEqual(summary['low_refill_prescriptions'][0]['id'], str(other_prescription.id))
++        self.assertEqual(summary['low_refill_prescriptions'][0]['patient'], other_patient.id)
++
++    def test_empty_dispense_summary_returns_zero_counts(self):
++        summary = PrescriptionDispenseService.get_dispense_summary()
++
++        self.assertEqual(summary['total_dispenses'], 0)
++        self.assertEqual(summary['total_quantity_dispensed'], 0)
++        self.assertEqual(summary['unique_prescriptions_dispensed'], 0)
++        self.assertEqual(summary['unique_patients_served'], 0)
++        self.assertEqual(summary['low_refill_prescriptions'], [])
++        self.assertEqual(summary['recent_batches'], [])
++    def test_dispense_count_tracks_multiple_events(self):
++        self._dispense(batch_number='BATCH-SVC-COUNT-001')
++        second = self._dispense(batch_number='BATCH-SVC-COUNT-002')
++
++        self.assertEqual(second['dispense_count'], 2)
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 0)
++        self.assertEqual(PrescriptionDispenseService.get_dispense_summary()['total_dispenses'], 2)
+diff --git a/backend/healthcare/test_prescription_existing_regression.py b/backend/healthcare/test_prescription_existing_regression.py
+new file mode 100644
+index 0000000..eeecb09
+--- /dev/null
++++ b/backend/healthcare/test_prescription_existing_regression.py
+@@ -0,0 +1,124 @@
++from datetime import date, timedelta
++
++from django.contrib.auth import get_user_model
++from django.test import TestCase
++from rest_framework.test import APIClient
++
++from healthcare.models import Patient, Prescription
++from users.models import UserRole
++
++User = get_user_model()
++
++
++class PrescriptionExistingBehaviorRegressionTest(TestCase):
++    def setUp(self):
++        self.client = APIClient()
++        self.patient_user = self._user('existing_rx_patient', User.Role.PATIENT)
++        self.other_patient_user = self._user('existing_rx_other_patient', User.Role.PATIENT)
++        self.doctor_user = self._user('existing_rx_doctor', User.Role.DOCTOR)
++        self.patient = Patient.objects.create(user=self.patient_user, blood_type='O-')
++        self.other_patient = Patient.objects.create(user=self.other_patient_user, blood_type='A+')
++        self.prescription = self._prescription(
++            patient=self.patient,
++            medication_name='Paracetamol',
++            refills_remaining=2,
++        )
++        self.other_prescription = self._prescription(
++            patient=self.other_patient,
++            medication_name='Ibuprofen',
++            refills_remaining=1,
++        )
++
++    def _user(self, username, role):
++        user = User.objects.create_user(
++            username=username,
++            email=f'{username}@example.com',
++            password='Password123!',
++            first_name=username,
++            last_name='User',
++        )
++        UserRole.objects.create(user=user, role=role, is_primary=True)
++        return user
++
++    def _prescription(self, patient, **overrides):
++        defaults = {
++            'patient': patient,
++            'medication_name': 'Default Medicine',
++            'generic_name': 'Default Generic',
++            'dosage': '500mg',
++            'frequency': 'Twice daily',
++            'duration': '7 days',
++            'quantity': '14 tablets',
++            'prescribed_by': 'Dr. Existing',
++            'prescribed_date': date(2021, 3, 15),
++            'expiry_date': date.today() + timedelta(days=30),
++            'status': 'active',
++            'refills_remaining': 1,
++        }
++        defaults.update(overrides)
++        return Prescription.objects.create(**defaults)
++
++    def test_patient_prescription_list_contains_own_prescription(self):
++        self.client.force_authenticate(user=self.patient_user)
++
++        response = self.client.get('/api/healthcare/prescriptions/')
++
++        self.assertEqual(response.status_code, 200)
++        rows = response.data.get('results', response.data)
++        medication_names = {row['medication_name'] for row in rows}
++        self.assertIn('Paracetamol', medication_names)
++
++    def test_patient_prescription_list_excludes_other_patients(self):
++        self.client.force_authenticate(user=self.patient_user)
++
++        response = self.client.get('/api/healthcare/prescriptions/')
++
++        self.assertEqual(response.status_code, 200)
++        rows = response.data.get('results', response.data)
++        medication_names = {row['medication_name'] for row in rows}
++        self.assertNotIn('Ibuprofen', medication_names)
++
++    def test_doctor_prescription_list_can_include_all_patients(self):
++        self.client.force_authenticate(user=self.doctor_user)
++
++        response = self.client.get('/api/healthcare/prescriptions/')
++
++        self.assertEqual(response.status_code, 200)
++        rows = response.data.get('results', response.data)
++        medication_names = {row['medication_name'] for row in rows}
++        self.assertIn('Paracetamol', medication_names)
++        self.assertIn('Ibuprofen', medication_names)
++
++    def test_refill_request_decrements_existing_refill_counter(self):
++        self.client.force_authenticate(user=self.patient_user)
++
++        response = self.client.post(f'/api/healthcare/prescriptions/{self.prescription.id}/refill_request/')
++
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.data['message'], 'Refill request submitted successfully')
++        self.prescription.refresh_from_db()
++        self.assertEqual(self.prescription.refills_remaining, 1)
++
++    def test_refill_request_rejects_prescription_without_refills(self):
++        empty = self._prescription(
++            patient=self.patient,
++            medication_name='No Refill Medicine',
++            refills_remaining=0,
++        )
++        self.client.force_authenticate(user=self.patient_user)
++
++        response = self.client.post(f'/api/healthcare/prescriptions/{empty.id}/refill_request/')
++
++        self.assertEqual(response.status_code, 400)
++        self.assertEqual(response.data['error'], 'No refills remaining')
++
++    def test_prescription_detail_exposes_existing_core_fields(self):
++        self.client.force_authenticate(user=self.patient_user)
++
++        response = self.client.get(f'/api/healthcare/prescriptions/{self.prescription.id}/')
++
++        self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.data['medication_name'], 'Paracetamol')
++        self.assertEqual(response.data['dosage'], '500mg')
++        self.assertEqual(response.data['frequency'], 'Twice daily')
++        self.assertEqual(response.data['status'], 'active')

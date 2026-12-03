@@ -505,8 +505,89 @@ class Prescription(models.Model):
         db_table = 'prescriptions'
         ordering = ['-prescribed_date']
     
+    def is_expired(self):
+        """Return True when the prescription is past its expiry date."""
+        if not self.expiry_date:
+            return False
+        from django.utils import timezone
+        return self.expiry_date < timezone.now().date()
+
+    def has_refills_remaining(self):
+        """Return True when at least one refill can still be consumed."""
+        return self.refills_remaining > 0
+
+    def is_dispense_eligible(self):
+        """Return True when the prescription may be dispensed by a pharmacy."""
+        return self.status == 'active' and not self.is_expired() and self.has_refills_remaining()
+
+    def get_dispense_count(self):
+        """Return the number of durable dispense events for this prescription."""
+        return self.dispenses.count()
+
+    def get_last_dispense(self):
+        """Return the newest dispense event or None when it has never been dispensed."""
+        return self.dispenses.order_by('-dispensed_at', '-id').first()
+
+    def get_last_dispensed_at(self):
+        """Return the timestamp for the newest dispense event, if present."""
+        last_dispense = self.get_last_dispense()
+        return last_dispense.dispensed_at if last_dispense else None
+
+    def get_low_refill_payload(self):
+        """Return the public low-refill summary shape for pharmacy dashboards."""
+        return {
+            'id': str(self.id),
+            'patient': self.patient_id,
+            'patient_name': self.patient.user.get_full_name(),
+            'medication_name': self.medication_name,
+            'refills_remaining': self.refills_remaining,
+            'status': self.status,
+        }
     def __str__(self):
         return f"{self.medication_name} - {self.patient}"
+
+class PrescriptionDispense(models.Model):
+    """Durable pharmacy handoff event for a prescription refill."""
+
+    prescription = models.ForeignKey(Prescription, on_delete=models.CASCADE, related_name='dispenses')
+    facility = models.ForeignKey(HealthcareFacility, on_delete=models.CASCADE, related_name='prescription_dispenses')
+    quantity_dispensed = models.PositiveIntegerField()
+    dispensed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='prescription_dispenses')
+    dispensed_by_name = models.CharField(max_length=100)
+    batch_number = models.CharField(max_length=100)
+    notes = models.TextField(blank=True)
+    dispensed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'prescription_dispenses'
+        ordering = ['-dispensed_at', '-id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['prescription', 'facility', 'batch_number'],
+                name='unique_prescription_facility_batch_dispense',
+            )
+        ]
+        indexes = [
+            models.Index(fields=['prescription', 'dispensed_at']),
+            models.Index(fields=['facility', 'dispensed_at']),
+            models.Index(fields=['batch_number']),
+        ]
+
+    def get_actor_display_name(self):
+        """Return the best available public display name for the dispensing actor."""
+        if self.dispensed_by:
+            return self.dispensed_by.get_full_name() or self.dispensed_by.username
+        return self.dispensed_by_name
+    def get_public_batch_summary(self):
+        """Return the compact public shape used by dispense summary responses."""
+        return {
+            'batch_number': self.batch_number,
+            'facility': self.facility_id,
+            'facility_name': self.facility.name,
+            'dispensed_at': self.dispensed_at.isoformat(),
+        }
+    def __str__(self):
+        return f"{self.prescription.medication_name} dispensed at {self.facility.name}"
 
 class EmergencyContact(models.Model):
     """Emergency contact information"""

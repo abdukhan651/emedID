@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 import uuid
 from .models import (
     HealthcareFacility, FacilityStaff, Patient, MedicalRecord, HealthMetric, 
-    Appointment, Prescription, EmergencyContact, EmergencyPlan, SymptomLog
+    Appointment, Prescription, PrescriptionDispense, EmergencyContact, EmergencyPlan, SymptomLog
 )
 
 User = get_user_model()
@@ -305,12 +305,57 @@ class AppointmentSerializer(UUIDModelSerializer):
                 data[field_name] = str(value)
         return data
 
+class PrescriptionDispenseSerializer(UUIDModelSerializer):
+    facility_name = serializers.CharField(source='facility.name', read_only=True)
+
+    class Meta:
+        model = PrescriptionDispense
+        fields = [
+            'id', 'prescription', 'facility', 'facility_name', 'quantity_dispensed',
+            'dispensed_by', 'dispensed_by_name', 'batch_number', 'notes', 'dispensed_at'
+        ]
+        read_only_fields = ['id', 'dispensed_at']
+
+
+class PrescriptionDispenseHistorySerializer(PrescriptionDispenseSerializer):
+    medication_name = serializers.CharField(source='prescription.medication_name', read_only=True)
+
+    class Meta(PrescriptionDispenseSerializer.Meta):
+        fields = [
+            'id', 'prescription', 'medication_name', 'facility', 'facility_name',
+            'quantity_dispensed', 'dispensed_by', 'dispensed_by_name', 'batch_number',
+            'notes', 'dispensed_at'
+        ]
+
+
+class PrescriptionDispenseRequestSerializer(serializers.Serializer):
+    facility = serializers.PrimaryKeyRelatedField(queryset=HealthcareFacility.objects.all())
+    quantity_dispensed = serializers.IntegerField(min_value=1)
+    dispensed_by_name = serializers.CharField(max_length=100, allow_blank=False, trim_whitespace=True)
+    batch_number = serializers.CharField(max_length=100, allow_blank=False, trim_whitespace=True)
+    notes = serializers.CharField(required=False, allow_blank=True, default='')
+
+
 class PrescriptionSerializer(UUIDModelSerializer):
     patient_name = serializers.CharField(source='patient.user.get_full_name', read_only=True)
-    
+    dispense_count = serializers.SerializerMethodField()
+    last_dispensed_at = serializers.SerializerMethodField()
+    dispense_history = serializers.SerializerMethodField()
+
     class Meta:
         model = Prescription
         fields = '__all__'
+
+    def get_dispense_count(self, obj):
+        return obj.dispenses.count()
+
+    def get_last_dispensed_at(self, obj):
+        latest = obj.dispenses.order_by('-dispensed_at', '-id').first()
+        return latest.dispensed_at.isoformat() if latest else None
+
+    def get_dispense_history(self, obj):
+        dispenses = obj.dispenses.order_by('-dispensed_at', '-id')
+        return PrescriptionDispenseSerializer(dispenses, many=True).data
     
 class EmergencyContactSerializer(serializers.ModelSerializer):
     patient_name = serializers.CharField(source='patient.user.get_full_name', read_only=True)

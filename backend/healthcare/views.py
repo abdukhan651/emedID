@@ -11,12 +11,14 @@ import json
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 from .models import (
     HealthcareFacility, FacilityStaff, Patient, MedicalRecord, HealthMetric, 
     Appointment, Prescription, EmergencyContact, EmergencyPlan, SymptomLog
 )
 from users.models import User
+from .models import PrescriptionDispense
 from .serializers import (
     HealthcareFacilitySerializer, HealthcareFacilityCreateSerializer, HealthcareFacilityUpdateSerializer,
     FacilityStaffSerializer, FacilityStaffCreateSerializer, FacilityStaffUpdateSerializer, StaffVerificationSerializer,
@@ -30,8 +32,13 @@ from .serializers import (
     CreateStaffMemberSerializer, AssignRoleSerializer, GrantPermissionSerializer,
     FacilityRoleVerificationRequestSerializer, FacilityStaffApprovalSerializer, PatientListSerializer
 )
+from .serializers import (
+    PrescriptionDispenseSerializer, PrescriptionDispenseHistorySerializer,
+    PrescriptionDispenseRequestSerializer
+)
 from rest_framework.views import APIView
 from .services import AIHealthService, EmergencyService, FaydaQRService
+from .services import PrescriptionDispenseService
 from users.services import AuditService, EmergencyAccessService
 from users.decorators import audit_log, audit_data_access
 
@@ -1558,6 +1565,116 @@ class PrescriptionViewSet(viewsets.ModelViewSet):
             return Prescription.objects.all()
         return Prescription.objects.none()
     
+    @action(detail=False, methods=['get'], url_path='dispense-history')
+    def dispense_history(self, request):
+        """Return prescription dispense events visible to the current user."""
+        user = request.user
+        dispenses = PrescriptionDispense.objects.select_related(
+            'prescription', 'prescription__patient', 'prescription__patient__user', 'facility', 'dispensed_by'
+        )
+
+        if user.has_role('patient'):
+            dispenses = dispenses.filter(prescription__patient__user=user)
+        elif user.has_role('admin') or user.has_role('pharmacist'):
+            patient_id = request.query_params.get('patient_id')
+            if patient_id:
+                dispenses = dispenses.filter(prescription__patient_id=patient_id)
+        else:
+            return Response({
+                'success': False,
+                'error': 'Only patients, pharmacists, and administrators can view dispense history.',
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        dispenses = dispenses.order_by('-dispensed_at', '-id')
+        serializer = PrescriptionDispenseHistorySerializer(dispenses, many=True)
+        return Response({
+            'success': True,
+            'data': serializer.data,
+            'count': dispenses.count(),
+        })
+
+    @action(detail=False, methods=['get'], url_path='dispense-summary')
+    def dispense_summary(self, request):
+        """Return aggregate prescription dispense metrics for pharmacy users."""
+        user = request.user
+        if not user.has_role('pharmacist') and not user.has_role('admin'):
+            return Response({
+                'success': False,
+                'error': 'Only pharmacists and administrators can view dispense summaries.',
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        facility = None
+        patient = None
+        facility_id = request.query_params.get('facility_id')
+        patient_id = request.query_params.get('patient_id')
+
+        if facility_id:
+            try:
+                facility = HealthcareFacility.objects.get(id=facility_id)
+            except HealthcareFacility.DoesNotExist:
+                return Response({'facility_id': ['Invalid facility id.']}, status=status.HTTP_400_BAD_REQUEST)
+
+        if patient_id:
+            try:
+                patient = Patient.objects.get(id=patient_id)
+            except Patient.DoesNotExist:
+                return Response({'patient_id': ['Invalid patient id.']}, status=status.HTTP_400_BAD_REQUEST)
+
+        summary = PrescriptionDispenseService.get_dispense_summary(facility=facility, patient=patient)
+        return Response({
+            'success': True,
+            'data': summary,
+        })
+
+    @action(detail=True, methods=['post'])
+    def dispense(self, request, pk=None):
+        """Dispense an active prescription from a pharmacy facility."""
+        user = request.user
+        if not user.has_role('pharmacist') and not user.has_role('admin'):
+            return Response({
+                'success': False,
+                'error': 'Only pharmacists and administrators can dispense prescriptions.',
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        prescription = self.get_object()
+        serializer = PrescriptionDispenseRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            result = PrescriptionDispenseService.dispense_prescription(
+                prescription,
+                facility=serializer.validated_data['facility'],
+                quantity_dispensed=serializer.validated_data['quantity_dispensed'],
+                dispensed_by_name=serializer.validated_data['dispensed_by_name'],
+                batch_number=serializer.validated_data['batch_number'],
+                notes=serializer.validated_data.get('notes', ''),
+                actor=user,
+            )
+        except PrescriptionDispenseService.DuplicateDispenseError as exc:
+            return Response({
+                'success': False,
+                'error': str(exc),
+            }, status=status.HTTP_409_CONFLICT)
+        except DjangoValidationError as exc:
+            message = exc.messages[0] if hasattr(exc, 'messages') else str(exc)
+            return Response({
+                'success': False,
+                'error': message,
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({
+            'success': True,
+            'data': {
+                'prescription': {
+                    'id': str(result['prescription'].id),
+                    'status': result['prescription'].status,
+                    'refills_remaining': result['refills_remaining'],
+                    'dispense_count': result['dispense_count'],
+                    'last_dispensed_at': result['dispense'].dispensed_at.isoformat(),
+                },
+                'dispense': PrescriptionDispenseSerializer(result['dispense']).data,
+            },
+        }, status=status.HTTP_201_CREATED)
     @action(detail=True, methods=['post'])
     def refill_request(self, request, pk=None):
         """Request prescription refill"""

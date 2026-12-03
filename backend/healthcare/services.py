@@ -3,8 +3,11 @@ import random
 from datetime import datetime, timedelta
 from typing import Dict, Optional, Any
 from django.utils import timezone
+from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.db.models import Sum, Count
 from .models import Patient, HealthMetric, SymptomLog, EmergencyPlan, EmergencyContact, HealthcareFacility
+from .models import Prescription, PrescriptionDispense
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
@@ -266,6 +269,139 @@ class AIHealthService:
         
         return interactions
 
+class PrescriptionDispenseService:
+    """Public service for validating and recording pharmacy dispenses."""
+
+    class DuplicateDispenseError(Exception):
+        pass
+
+    @staticmethod
+    def dispense_prescription(
+        prescription,
+        *,
+        facility,
+        quantity_dispensed,
+        dispensed_by_name,
+        batch_number,
+        notes='',
+        actor=None,
+    ):
+        PrescriptionDispenseService._validate_input(
+            prescription=prescription,
+            quantity_dispensed=quantity_dispensed,
+            dispensed_by_name=dispensed_by_name,
+            batch_number=batch_number,
+        )
+
+        try:
+            with transaction.atomic():
+                locked_prescription = Prescription.objects.select_for_update().get(pk=prescription.pk)
+                PrescriptionDispenseService._validate_prescription_state(locked_prescription)
+
+                if PrescriptionDispense.objects.filter(
+                    prescription=locked_prescription,
+                    facility=facility,
+                    batch_number=batch_number.strip(),
+                ).exists():
+                    raise PrescriptionDispenseService.DuplicateDispenseError(
+                        'This prescription batch has already been dispensed at this facility.'
+                    )
+
+                dispense = PrescriptionDispense.objects.create(
+                    prescription=locked_prescription,
+                    facility=facility,
+                    quantity_dispensed=quantity_dispensed,
+                    dispensed_by=actor,
+                    dispensed_by_name=dispensed_by_name.strip(),
+                    batch_number=batch_number.strip(),
+                    notes=notes or '',
+                )
+                locked_prescription.refills_remaining -= 1
+                locked_prescription.save(update_fields=['refills_remaining', 'updated_at'])
+        except IntegrityError as exc:
+            raise PrescriptionDispenseService.DuplicateDispenseError(
+                'This prescription batch has already been dispensed at this facility.'
+            ) from exc
+
+        return {
+            'prescription': locked_prescription,
+            'dispense': dispense,
+            'refills_remaining': locked_prescription.refills_remaining,
+            'dispense_count': locked_prescription.dispenses.count(),
+        }
+
+    @staticmethod
+    def get_dispense_summary(*, facility=None, patient=None):
+        dispenses = PrescriptionDispense.objects.select_related(
+            'prescription', 'prescription__patient', 'prescription__patient__user', 'facility'
+        )
+        prescriptions = Prescription.objects.select_related('patient', 'patient__user')
+
+        if facility is not None:
+            dispenses = dispenses.filter(facility=facility)
+            prescriptions = prescriptions.filter(dispenses__facility=facility)
+        if patient is not None:
+            dispenses = dispenses.filter(prescription__patient=patient)
+            prescriptions = prescriptions.filter(patient=patient)
+
+        aggregate = dispenses.aggregate(
+            total_quantity_dispensed=Sum('quantity_dispensed'),
+            unique_prescriptions_dispensed=Count('prescription', distinct=True),
+            unique_patients_served=Count('prescription__patient', distinct=True),
+        )
+
+        low_refill_prescriptions = []
+        low_refill_queryset = prescriptions.filter(
+            status='active',
+            refills_remaining__in=[0, 1],
+        ).distinct().order_by('refills_remaining', 'medication_name')
+        for item in low_refill_queryset:
+            low_refill_prescriptions.append({
+                'id': str(item.id),
+                'patient': item.patient_id,
+                'patient_name': item.patient.user.get_full_name(),
+                'medication_name': item.medication_name,
+                'refills_remaining': item.refills_remaining,
+                'status': item.status,
+            })
+
+        recent_batches = []
+        for dispense in dispenses.order_by('-dispensed_at', '-id')[:5]:
+            recent_batches.append({
+                'batch_number': dispense.batch_number,
+                'facility': dispense.facility_id,
+                'facility_name': dispense.facility.name,
+                'dispensed_at': dispense.dispensed_at.isoformat(),
+            })
+
+        return {
+            'total_dispenses': dispenses.count(),
+            'total_quantity_dispensed': aggregate['total_quantity_dispensed'] or 0,
+            'unique_prescriptions_dispensed': aggregate['unique_prescriptions_dispensed'],
+            'unique_patients_served': aggregate['unique_patients_served'],
+            'low_refill_prescriptions': low_refill_prescriptions,
+            'recent_batches': recent_batches,
+        }
+    @staticmethod
+    def _validate_input(prescription, quantity_dispensed, dispensed_by_name, batch_number):
+        if prescription is None:
+            raise ValidationError('Prescription is required.')
+        if quantity_dispensed <= 0:
+            raise ValidationError('Quantity dispensed must be a positive integer.')
+        if not dispensed_by_name or not dispensed_by_name.strip():
+            raise ValidationError('Dispensed by name is required.')
+        if not batch_number or not batch_number.strip():
+            raise ValidationError('Batch number is required.')
+        PrescriptionDispenseService._validate_prescription_state(prescription)
+
+    @staticmethod
+    def _validate_prescription_state(prescription):
+        if prescription.status != 'active':
+            raise ValidationError('Only active prescriptions can be dispensed.')
+        if prescription.expiry_date and prescription.expiry_date < timezone.now().date():
+            raise ValidationError('Expired prescriptions cannot be dispensed.')
+        if prescription.refills_remaining <= 0:
+            raise ValidationError('No refills remaining for this prescription.')
 class EmergencyService:
     """Service for emergency-related functionality"""
     

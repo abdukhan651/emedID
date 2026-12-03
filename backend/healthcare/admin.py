@@ -4,7 +4,7 @@ from django.urls import reverse
 from django.utils.safestring import mark_safe
 from .models import (
     HealthcareFacility, FacilityStaff, Patient, MedicalRecord, HealthMetric, 
-    Appointment, Prescription, EmergencyContact, EmergencyPlan, SymptomLog
+    Appointment, Prescription, PrescriptionDispense, EmergencyContact, EmergencyPlan, SymptomLog
 )
 
 @admin.register(HealthcareFacility)
@@ -276,6 +276,38 @@ class PrescriptionAdmin(admin.ModelAdmin):
         return "No Patient"
     patient_name.short_description = 'Patient Name'
 
+@admin.register(PrescriptionDispense)
+class PrescriptionDispenseAdmin(admin.ModelAdmin):
+    list_display = ['prescription_medication', 'patient_name', 'facility_name', 'quantity_dispensed', 'batch_number', 'dispensed_by_name', 'dispensed_at']
+    list_filter = ['facility', 'dispensed_at']
+    search_fields = ['prescription__medication_name', 'prescription__patient__user__first_name', 'prescription__patient__user__last_name', 'batch_number', 'dispensed_by_name']
+    readonly_fields = ['dispensed_at']
+    date_hierarchy = 'dispensed_at'
+
+    fieldsets = (
+        ('Dispense Event', {
+            'fields': ('prescription', 'facility', 'quantity_dispensed', 'batch_number')
+        }),
+        ('Dispensing Staff', {
+            'fields': ('dispensed_by', 'dispensed_by_name')
+        }),
+        ('Notes and Timestamp', {
+            'fields': ('notes', 'dispensed_at')
+        }),
+    )
+
+    def prescription_medication(self, obj):
+        return obj.prescription.medication_name
+    prescription_medication.short_description = 'Medication'
+
+    def patient_name(self, obj):
+        patient_user = obj.prescription.patient.user
+        return patient_user.get_full_name() or patient_user.username
+    patient_name.short_description = 'Patient'
+
+    def facility_name(self, obj):
+        return obj.facility.name
+    facility_name.short_description = 'Facility'
 @admin.register(EmergencyContact)
 class EmergencyContactAdmin(admin.ModelAdmin):
     list_display = ['name', 'patient_name', 'relationship', 'phone_number', 'is_primary', 'can_access_medical_info']
